@@ -123,11 +123,14 @@ end
 function Lib.list(opts)
     local lfs, cache = opts.lfs, opts.cache or {}
     local found = Lib.find_epubs(opts.root, lfs)
+    local info = { root = opts.root, root_epubs = #found, extras = {} }          -- what was looked at, for a message when nothing is found
     -- more places to look: folders the walk above skips because they are hidden (the prepared books)
     local seen = {}
     for _, f in ipairs(found) do seen[f.path] = true end
     for _, extra in ipairs(opts.extra_roots or {}) do
-        for _, f in ipairs(Lib.find_epubs(extra, lfs)) do
+        local here = Lib.find_epubs(extra, lfs)
+        info.extras[#info.extras + 1] = { path = extra, epubs = #here }
+        for _, f in ipairs(here) do
             if not seen[f.path] then seen[f.path] = true; found[#found + 1] = f end
         end
     end
@@ -167,7 +170,25 @@ function Lib.list(opts)
         if a.title:lower() ~= b.title:lower() then return a.title:lower() < b.title:lower() end
         return a.path < b.path
     end)
-    return out, cache
+    return out, cache, info
+end
+
+--[[ What to tell the reader when no Go book was found: where the search went and how many EPUB files it saw there, and
+     where to put one. `info` is the third result of Lib.list. ]]
+function Lib.nothing_found_text(info, drop_dir)
+    local lines = { "No interactive Go books were found.", "", "Looked in:" }
+    lines[#lines + 1] = string.format("  %s  (%d EPUB file%s)", info.root, info.root_epubs, info.root_epubs == 1 and "" or "s")
+    for _, e in ipairs(info.extras or {}) do
+        if e.path ~= drop_dir and not e.path:find("/%.goreader/") then
+            lines[#lines + 1] = string.format("  %s  (%d EPUB file%s)", e.path, e.epubs, e.epubs == 1 and "" or "s")
+        end
+    end
+    local mine = 0
+    for _, e in ipairs(info.extras or {}) do if e.path == drop_dir then mine = e.epubs end end
+    lines[#lines + 1] = string.format("  %s  (%d EPUB file%s)", drop_dir, mine, mine == 1 and "" or "s")
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = "Copy a Go book from gobooks.com (an EPUB) into the last folder, then press Scan."
+    return table.concat(lines, "\n")
 end
 
 return Lib

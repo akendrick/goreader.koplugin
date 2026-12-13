@@ -1,6 +1,6 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.0-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.1-beta.**
 
 Mainly a Go playing and recording app, with online play on OGS and an interactive Go book reader.
 Written and tested on a Kobo Forma; other KOReader devices may work but are untested.
@@ -33,6 +33,11 @@ Tap a diagram in a Go book from gobooks.com and it becomes interactive: step thr
 answer the quizzes. Books are found anywhere in the library by what is inside them. An original EPUB is
 turned into a prepared copy the first time you open it (your original is never changed); the first open
 takes a while and later opens are quick. In a book, tap the top-right corner, or open the menu, to leave it.
+
+Books are found wherever they are in your library. To be sure, copy a Go book (an EPUB from gobooks.com) into the folder
+**`GOReader/Go books`**, which GOReader creates the first time you open Go books (next to your other books on a Kobo; in
+KOReader's home folder on other readers). Nothing is moved: your books stay where they are. If a scan finds no Go book, GOReader
+says which folders it looked in and how many EPUB files it saw in each.
 
 ## Install
 

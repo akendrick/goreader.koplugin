@@ -396,14 +396,25 @@ local function save_cache(cache)
     if f then f:write(json.encode(cache)); f:close() end
 end
 
+-- The visible folder to drop Go books into: <base>/GOReader/Go books
+function GOReader:_make_book_folder(lfs)
+    lfs = lfs or require("libs/libkoreader-lfs")
+    pcall(function()
+        lfs.mkdir(Env.OLD_ROOT)
+        lfs.mkdir(Booklist.DROP_DIR)
+    end)
+end
+
 -- Interactive Go books anywhere in the library (found by what is inside them)
 function GOReader:_find_books()
     local lfs = require("libs/libkoreader-lfs")
     local LibraryBooks = require("goreader.book.library_books")
     local Archiver = require("ffi/archiver")
     local cache = load_cache()
-    local list = LibraryBooks.list{ root = LIBRARY_ROOT, extra_roots = { Booklist.DEFAULT_DIR }, books_dir = Booklist.DEFAULT_DIR, lfs = lfs, archiver = Archiver, cache = cache }
+    self:_make_book_folder(lfs)
+    local list, _, info = LibraryBooks.list{ root = LIBRARY_ROOT, extra_roots = { Booklist.DEFAULT_DIR, Booklist.DROP_DIR }, books_dir = Booklist.DEFAULT_DIR, lfs = lfs, archiver = Archiver, cache = cache }
     save_cache(cache)
+    self.book_scan = info
     return list
 end
 
@@ -461,6 +472,7 @@ end
 
 function GOReader:showBookList(up)
     up = up or function() self:showHome() end
+    self:_make_book_folder()
     local books = self:_saved_books()
     if books then return self:_show_book_grid(books, up) end        -- no searching: the list from last time
     Env.with_progress(_("Looking for Go books…"), function() self:_show_book_menu(up) end)
@@ -478,6 +490,9 @@ function GOReader:_show_book_menu(up)
     end
     self:_save_books(books)
     self:_show_book_grid(books, up)
+    if #books == 0 and self.book_scan then          -- say where it looked, and where a book can be put
+        UIManager:show(InfoMessage:new{ text = require("goreader.book.library_books").nothing_found_text(self.book_scan, Booklist.DROP_DIR) })
+    end
 end
 
 -- The books as covers: the picture, the (shortened) name and the file size underneath
@@ -503,7 +518,7 @@ function GOReader:_show_book_grid(books, up)
     screen = GridScreen:new{
         title = _("Go books"), items = items, cols = 3, rows = 3, compact = true, page = math.max(1, self.book_page or 1),
         borders = false, title_scale = 0.7, subtitle_scale = 0.5,        -- covers without frames, smaller captions
-        empty_text = _("No Go books in the list. Press Scan to look for them."),
+        empty_text = _("No Go books yet. Put one in GOReader/Go books, then press Scan."),
         buttons = { { id = "scan", label = _("Scan") }, { id = "list", label = _("List") } },
         on_select = function(item)
             self.book_page = screen.page

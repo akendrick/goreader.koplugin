@@ -8,6 +8,8 @@
 local Booklist = {}
 
 Booklist.DEFAULT_DIR = require("goreader.services.paths").under("/.goreader/books")
+-- The visible folder for Go books: GOReader creates it, looks in it first of all, and says so when it finds nothing
+Booklist.DROP_DIR = require("goreader.services.paths").under("/GOReader/Go books")
 
 -- "sg0189_sg_shup_sample (GOReader).epub" -> "sg0189 sg shup sample"
 function Booklist.title(file_name)
