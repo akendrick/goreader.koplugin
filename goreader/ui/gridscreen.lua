@@ -7,16 +7,21 @@
             title = "Dragon Go Server", items = {
                 { id, title, subtitle, mine = bool, board = {size, board, last} } },
             on_select = fn(item), on_close = fn(),
-            buttons = { {id="list", label="List"}, {id="reload", label="Reload"} },   -- after Prev / page / Next
+            buttons = { {id="list", label="List", icon = "list"}, {id="reload", label="Reload"} },   -- after Prev / page / Next (icons on the Elipsa)
             on_button = fn(id),                 (on_list / on_reload still work for those two)
             cols = 2, rows = 3, compact = false, -- compact: smaller caption text
             header_button = "+", on_header = fn(),  -- a button at the top right (e.g. "+")
             borders = true,                      -- false: no frame around each cell
+            per_page = 6, on_view = fn(),        -- Elipsa: 1, 2, 4, 6, 9, 12, 16, 20, 25 or 30 games a page (a "view" button calls on_view to choose)
+            checker = false,                     -- Elipsa: a light band behind every other row of games, like stripes
             title_scale = 1, subtitle_scale = 1, -- multiply the caption text sizes (0.7 = 30% smaller)
             empty_text = nil,                    -- shown when there are no items
         }
     An item's board may be a function returning the board: it is only called when the item is
     first drawn, so a long list costs nothing until its page is shown.
+    An item with `named = true` (or `mine` set) is drawn the Elipsa's way: the name over the board on a gray screen; with
+    `score` as well (saved games) the name is larger, on one line or two, and the final score is under the board, large.
+    On the Elipsa a swipe left or right turns the page.
     An item may carry a picture instead of a board: image = function(width, height) -> Blitbuffer | nil
     (a book cover); when it gives nothing a plain book picture is drawn.
 --]]
@@ -29,11 +34,13 @@ local Screen         = require("device").screen
 local Kit            = require("goreader.ui.kit")
 local BoardView      = require("goreader.ui.boardview")
 local Icons          = require("goreader.ui.icons")
+local DeviceProfile  = require("goreader.app.device_profile")
+local Topbar         = require("goreader.ui.topbar")
 
 local Grid = InputContainer:extend{
     name = "goreader_grid", title = "", items = {}, cols = 2, rows = 3,
     page = 1, on_select = nil, on_list = nil, on_reload = nil, on_close = nil,
-    buttons = nil, on_button = nil, compact = false, borders = true, header_button = nil, on_header = nil, title_scale = 1, subtitle_scale = 1, empty_text = nil,
+    buttons = nil, on_button = nil, per_page = nil, on_view = nil, checker = false, compact = false, borders = true, header_button = nil, on_header = nil, title_scale = 1, subtitle_scale = 1, empty_text = nil,
 }
 
 --[[ Pure layout. Returns { header, footer, cells = { {x,y,w,h, board = {x,y,w}, caption = {x,y,w,h}} ... }, per_page } ]]
@@ -64,16 +71,64 @@ function Grid.layout(sw, sh, cols, rows, dp)
              cells = cells, per_page = cols * rows }
 end
 
+--[[ The same page for the Elipsa 2E ("large" layout), sized in millimetres (`mm`: millimetres to pixels). The page holds
+     more thumbnails (3 x 4 unless the caller asks otherwise) at about the same physical size as the Forma's. Same
+     rectangles as layout(). ]]
+-- Games per page a view can show, and the columns x rows each uses on a portrait page
+-- (columns, rows); the larger ones are the Saved games', up to 6 across and 5 down
+Grid.VIEWS = { [1] = { 1, 1 }, [2] = { 1, 2 }, [4] = { 2, 2 }, [6] = { 2, 3 }, [9] = { 3, 3 },
+               [12] = { 3, 4 }, [16] = { 4, 4 }, [20] = { 5, 4 }, [25] = { 5, 5 }, [30] = { 6, 5 } }
+local CAPTION_MM = { [1] = 14, [2] = 12, [4] = 11 }              -- fewer, bigger cells get bigger captions
+
+function Grid.layout_large(sw, sh, cols, rows, mm)
+    mm = mm or function(n) return math.floor(n * 8.937 + 0.5) end
+    local pad = mm(1.2)
+    local header_h, footer_h = Topbar.height(mm), Topbar.height(mm)        -- icons along the top; the page icons in a row along the bottom
+    local caption_h = mm(CAPTION_MM[cols * rows] or 9.5)
+    local top = header_h + pad
+    local cell_w = math.floor((sw - (cols + 1) * pad) / cols)
+    local cell_h = math.floor((sh - header_h - footer_h - (rows + 1) * pad) / rows)
+    local cells = {}
+    for r = 0, rows - 1 do
+        for c = 0, cols - 1 do
+            local x = pad + c * (cell_w + pad)
+            local y = top + r * (cell_h + pad)
+            local bw = math.min(cell_w - mm(1.5), cell_h - caption_h - mm(1.5))
+            local by = y + math.max(mm(0.7), math.floor((cell_h - (bw + mm(0.3) + caption_h)) / 2))      -- centred in its cell
+            cells[#cells + 1] = {
+                x = x, y = y, w = cell_w, h = cell_h, row = r, col = c,
+                board = { x = x + math.floor((cell_w - bw) / 2), y = by, w = bw },
+                caption = { x = x + mm(2), y = by + bw + mm(0.3), w = cell_w - mm(3), h = caption_h },
+            }
+        end
+    end
+    return { sw = sw, sh = sh, pad = pad, large = true,
+             header = { x = 0, y = 0, w = sw, h = header_h },
+             footer = { x = 0, y = sh - footer_h, w = sw, h = footer_h },
+             cells = cells, per_page = cols * rows }
+end
+
 function Grid:init()
     self.sw, self.sh = Screen:getWidth(), Screen:getHeight()
     self.dimen = Geom:new{ x = 0, y = 0, w = self.sw, h = self.sh }
     self.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = self.dimen } } }
+    if DeviceProfile.current().layout == "large" then       -- swiping left or right turns the page (the Forma's page is as it was)
+        self.ges_events.Swipe = { GestureRange:new{ ges = "swipe", range = self.dimen } }
+    end
     self.key_events = {
         Back = { { "Back" } },
         Next = { { { "RPgFwd", "LPgFwd" } }, event = "NavKey", args = "next" },
         Prev = { { { "RPgBack", "LPgBack" } }, event = "NavKey", args = "prev" },
     }
-    self.lay = Grid.layout(self.sw, self.sh, self.cols, self.rows, Kit.dp)
+    if DeviceProfile.current().layout == "large" then
+        local cols, rows = rawget(self, "cols") or 3, rawget(self, "rows") or 4      -- the caller's choice, else 3 x 4
+        local view = Grid.VIEWS[rawget(self, "per_page") or 0]
+        if view then cols, rows = view[1], view[2] end                               -- or a games-per-page view
+        self.cols, self.rows = cols, rows
+        self.lay = Grid.layout_large(self.sw, self.sh, cols, rows, Kit.mm)
+    else
+        self.lay = Grid.layout(self.sw, self.sh, self.cols, self.rows, Kit.dp)
+    end
     self._rects = { cells = {}, buttons = {} }
     self.buttons = self.buttons or { { id = "list", label = "List" }, { id = "reload", label = "Reload" } }
 end
@@ -94,13 +149,46 @@ function Grid:goto_page(p)
     UIManager:setDirty(self, "ui")
 end
 
+-- A swipe to the left goes on to the next page, to the right back to the one before; others are not used here
+function Grid:onSwipe(_, ges)
+    if self.closed then return true end
+    local d = ges and ges.direction
+    if d == "west" then self:goto_page(self.page + 1)
+    elseif d == "east" then self:goto_page(self.page - 1) end
+    return true
+end
+
 function Grid:onNavKey(dir)
     self:goto_page(self.page + (dir == "next" and 1 or -1))
     return true
 end
 
+--[[ A saved game's final score under its board, as large as the caption has room for ("W+3.5", "B+R", "unfinished"). The
+     name is over the board (see the overlay in _paint_cell). ]]
+function Grid:_paint_score_below(bb, x, y, w, h, item)
+    local px = math.min(Kit.mm(5.2), math.max(Kit.mm(3.2), math.floor(h * 0.5)))
+    local text = item.score or ""
+    local fit = Kit.fit(bb, text, px, w, true)
+    if fit ~= text then                                           -- too wide: smaller, down to a limit, then cut
+        px = math.max(Kit.mm(2.8), math.floor(px * w / math.max(1, Kit.text_width(bb, text, px, true))))
+    end
+    Kit.text_centered(bb, x + w / 2, y + h * 0.4, Kit.fit(bb, text, px, w, true), px, item.mine and Kit.WHITE or Kit.BLACK, true)
+end
+
 function Grid:_paint_cell(bb, x, y, cell, item)
     local thick = item.mine and 5 or 2
+    -- A game on the large screen (Dragon Go Server's items say whether it is your move; saved games say `named`): the opponent's name is large, in
+    -- a gray screen over the top of the board (the board shows through), and a game waiting for you is a black tile with white text.
+    local named = self.lay.large and (item.mine ~= nil or item.named) and item.board ~= nil and cell.row ~= nil
+    -- stripes: every other row of games has a light band right across the page (drawn once, by the row's first cell)
+    if self.checker and cell.row and cell.row % 2 == 0 and cell.col == 0 then
+        local gap = self.lay.pad or 0
+        Kit.fill(bb, x, y + cell.y - math.floor(gap / 2), self.sw, cell.h + gap, Kit.ZEBRA)
+    end
+    if named and item.mine then Kit.fill(bb, x + cell.x, y + cell.y, cell.w, cell.h, Kit.BLACK) end
+    if self.borders == false and item.mine and cell.row and not named then    -- no frame: your move shows as a bar down the side
+        Kit.fill(bb, x + cell.x, y + cell.y, Kit.mm(1.2), cell.h, Kit.BLACK)
+    end
     if self.borders ~= false then Kit.border(bb, x + cell.x, y + cell.y, cell.w, cell.h, thick, Kit.BLACK) end
     if item.image ~= nil then
         local box = cell.board
@@ -131,6 +219,49 @@ function Grid:_paint_cell(bb, x, y, cell, item)
         BoardView.paint(bb, x + cell.board.x, y + cell.board.y, lay, b, {})
     end
     local c = cell.caption
+    local bulb = math.floor(cell.board.w * 0.34)
+    if named then
+        -- the opponent's name is laid over the top of the board on a gray screen (fine lines, so the whole board still
+        -- shows through); the letters have a white edge so they read over stones and lines alike
+        local bw = cell.board.w
+        local bx, by, bar = x + cell.board.x, y + cell.board.y, math.floor(cell.board.w * 0.17)
+        local px = math.floor(bar * 0.7)
+        local room = bw - Kit.mm(3) - (item.analysed and bulb or 0)
+        local nx, name = bx + Kit.mm(1.5), item.title or ""
+        local lines = { name }
+        if item.score then
+            -- saved games: a taller screen with larger letters, on two lines when the name will not go on one
+            px = math.max(px, Kit.mm(3.4))
+            if Kit.text_width(bb, name, px, true) > room then
+                local two = Kit.wrap(bb, name, px, room, true)
+                if #two > 1 then
+                    lines = { two[1], table.concat(two, " ", 2) }
+                end
+            end
+            bar = math.floor(#lines * px * 1.2 + Kit.mm(1.2))
+        end
+        for yy = 0, bar - 1, 2 do Kit.fill(bb, bx, by + yy, bw, 1, Kit.MID) end
+        for li, line in ipairs(lines) do
+            local ny = by + Kit.mm(0.6) + (li - 0.5) * px * 1.2
+            if #lines == 1 then ny = by + bar / 2 end
+            for _, d in ipairs({ { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 }, { -2, -2 }, { 2, 2 }, { -2, 2 }, { 2, -2 } }) do
+                Kit.text_left(bb, nx + d[1], ny + d[2], line, px, Kit.WHITE, true, room)
+            end
+            Kit.text_left(bb, nx, ny, line, px, Kit.BLACK, true, room)
+        end
+    end
+    if item.analysed then                              -- over the board's upper right corner
+        Icons.gear_bulb(bb, x + cell.board.x + cell.board.w - bulb, y + cell.board.y, bulb)
+    end
+    if named and item.score then
+        self:_paint_score_below(bb, x + c.x, y + c.y, c.w, c.h, item)
+        return
+    end
+    if named then
+        Kit.text_left(bb, x + c.x, y + c.y + c.h * 0.45, item.subtitle or "", math.floor(c.h * 0.34),
+            item.mine and Kit.WHITE or Kit.DARK, true, c.w)
+        return
+    end
     local base = math.floor(c.h * (self.compact and 0.28 or 0.36))
     local ts, ss = self.title_scale or 1, self.subtitle_scale or 1
     if ts == 1 and ss == 1 then
@@ -151,17 +282,21 @@ function Grid:paintTo(bb, x, y)
     Kit.fill(bb, x, y, self.sw, self.sh, Kit.WHITE)
     self._rects = { cells = {}, buttons = {} }
 
-    -- header
-    local hpx = math.floor(L.header.h * 0.42)
-    self._rects.back = { x = x, y = y, w = L.header.h * 1.8, h = L.header.h }
-    Kit.text_left(bb, x + Kit.dp(12), y + L.header.h / 2, "‹ Back", hpx, Kit.BLACK, true)
-    local side = L.header.h * 1.8
-    if self.header_button then
-        self._rects.header_button = { x = x + self.sw - side, y = y, w = side, h = L.header.h }
-        Kit.text_right(bb, x + self.sw - Kit.dp(18), y + L.header.h / 2, self.header_button, math.floor(L.header.h * 0.62), Kit.BLACK, true)
+    if L.large then
+        self:_paint_topbar(bb, x, y)
+    else
+        -- header
+        local hpx = math.floor(L.header.h * 0.42)
+        self._rects.back = { x = x, y = y, w = L.header.h * 1.8, h = L.header.h }
+        Kit.text_left(bb, x + Kit.dp(12), y + L.header.h / 2, "‹ Back", hpx, Kit.BLACK, true)
+        local side = L.header.h * 1.8
+        if self.header_button then
+            self._rects.header_button = { x = x + self.sw - side, y = y, w = side, h = L.header.h }
+            Kit.text_right(bb, x + self.sw - Kit.dp(18), y + L.header.h / 2, self.header_button, math.floor(L.header.h * 0.62), Kit.BLACK, true)
+        end
+        Kit.text_centered(bb, x + self.sw / 2, y + L.header.h / 2, Kit.fit(bb, self.title, hpx, self.sw - 2 * side, true), hpx, Kit.BLACK, true)
+        Kit.fill(bb, x, y + L.header.h - 2, self.sw, 2, Kit.BLACK)
     end
-    Kit.text_centered(bb, x + self.sw / 2, y + L.header.h / 2, Kit.fit(bb, self.title, hpx, self.sw - 2 * side, true), hpx, Kit.BLACK, true)
-    Kit.fill(bb, x, y + L.header.h - 2, self.sw, 2, Kit.BLACK)
 
     if #self.items == 0 and self.empty_text then
         Kit.text_centered(bb, x + self.sw / 2, y + self.sh * 0.4, self.empty_text, math.floor(L.header.h * 0.42), Kit.DARK, true)
@@ -177,8 +312,12 @@ function Grid:paintTo(bb, x, y)
         end
     end
 
-    -- footer
-    local f = L.footer
+    if not L.large then self:_paint_footer(bb, x, y) end
+end
+
+-- The Forma's row of text buttons along the bottom
+function Grid:_paint_footer(bb, x, y)
+    local f = self.lay.footer
     local more = self:page_count() > 1
     local items = {
         { "prev", "‹ Prev", (more and self.page > 1) and "normal" or "disabled" },
@@ -186,7 +325,30 @@ function Grid:paintTo(bb, x, y)
         { "next", "Next ›", (more and self.page < self:page_count()) and "normal" or "disabled" },
     }
     for _, b in ipairs(self.buttons) do items[#items + 1] = { b.id, b.label, b.style or "normal" } end
-    self._rects.buttons = Kit.button_row(bb, x + L.pad, y + f.y + Kit.dp(8), self.sw - 2 * L.pad, f.h - Kit.dp(16), items, Kit.dp(8))
+    self._rects.buttons = Kit.button_row(bb, x + self.lay.pad, y + f.y + Kit.dp(8), self.sw - 2 * self.lay.pad, f.h - Kit.dp(16), items, Kit.dp(8))
+end
+
+-- What a caller's button looks like as an icon
+local ICON_FOR = { list = "list", reload = "refresh", view = "grid", scan = "scan", search = "search", delete = "trash" }
+
+-- The Elipsa's icons: Back, Home, the title and Go to along the top; paging and the caller's buttons (List, Reload,
+-- View, +) in a row along the bottom, under the thumb
+function Grid:_paint_topbar(bb, x, y)
+    local more = self:page_count() > 1
+    local icons = {
+        { id = "prev", glyph = "chevron_left", enabled = more and self.page > 1 },
+        { id = "page", label = self.page .. "/" .. self:page_count() },
+        { id = "next", glyph = "chevron_right", enabled = more and self.page < self:page_count() },
+        { sep = true },
+    }
+    for _, b in ipairs(self.buttons) do
+        icons[#icons + 1] = { id = b.id, glyph = b.icon or ICON_FOR[b.id] or "menu", style = b.style, enabled = b.enabled }
+    end
+    if self.header_button then icons[#icons + 1] = { id = "header", glyph = "plus" } end
+    local rects = Topbar.paint(bb, x, y, self.sw, { title = self.title, back = true, home = true, goto_menu = true })
+    local f = self.lay.footer
+    for _, r in ipairs(Topbar.paint_bottom(bb, x, y + f.y, self.sw, { icons = icons })) do rects[#rects + 1] = r end
+    self._rects.buttons = rects
 end
 
 function Grid:onTap(_, ges)
@@ -199,12 +361,20 @@ function Grid:onTap(_, ges)
     local b = Kit.hit(self._rects.buttons, p.x, p.y)
     if b then
         if b.enabled == false or b.id == "page" then return true end
-        if b.id == "prev" then self:goto_page(self.page - 1)
+        if b.id == "back" then self:close()
+        elseif b.id == "home" then if Topbar.hooks.home then self:_leave(Topbar.hooks.home) end
+        elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_leave(fn) end)
+        elseif b.id == "header" then if self.on_header then self:_leave(self.on_header) end
+        elseif b.id == "prev" then self:goto_page(self.page - 1)
         elseif b.id == "next" then self:goto_page(self.page + 1)
+        elseif b.id == "view" and self.on_view then self:_leave(self.on_view)
         else
             local fn = (self.on_button and function() self.on_button(b.id) end)
                 or (b.id == "list" and self.on_list) or (b.id == "reload" and self.on_reload)
-            if fn then self:_leave(fn) end
+            if fn and b.id == "reload" and self.stay_on_reload then
+                -- Reload: this page stays up while the games load, and the caller replaces it when the new one is ready
+                if not self.reloading then self.reloading = true; Kit.safe(fn) end
+            elseif fn then self:_leave(fn) end
         end
         return true
     end

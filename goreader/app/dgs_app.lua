@@ -11,14 +11,18 @@ local DGSGame    = require("goreader.core.dgsgame")
 local Controller = require("goreader.ui.dgs_controller")
 local GameScreen = require("goreader.ui.gamescreen")
 local SGF        = require("goreader.core.sgf")
-local ReviewModel = require("goreader.ui.review_model")
+local ReviewModel = require("goreader.ui.gamemodel")
 local ReviewController = require("goreader.ui.review_controller")
 local Storage    = require("goreader.services.storage")
 local DgsStore   = require("goreader.core.dgs_store")
 local PlayOut    = require("goreader.ui.playout_controller")
+local DeviceProfile = require("goreader.app.device_profile")
 
 local App = {}
 App.__index = App
+
+-- The Elipsa's screens get the newer DGS controls (bold crosshair, submit & next game, view per page, ...)
+local function large() return DeviceProfile.current().layout == "large" end
 
 function App.new(opts) return setmetatable({ client = nil, home = opts and opts.home, pending_msgs = {} }, App) end
 
@@ -161,8 +165,17 @@ local function side_of(client, g)
     return nil, g.white
 end
 
+-- The page of games that is up, if any: a reload keeps it showing until the new page is ready
+function App:_drop_grid()
+    local old = self.grid_screen
+    self.grid_screen = nil
+    if old and not old.closed then old.closed = true; UIManager:close(old); UIManager:setDirty(nil, "full") end
+end
+
 function App:open(up)
     up = up or function() self:go_home() end
+    local up_plain = up
+    up = function() self:_drop_grid(); up_plain() end           -- leaving without a new page: the old one goes too
     self:with_client(function(client, why)
         if not client then
             if why ~= "cancelled" then Env.info("Could not sign in to Dragon Go Server (" .. tostring(why) .. ").") end
@@ -198,7 +211,15 @@ function App:build_rows(client, games)
         if a.my_turn ~= b.my_turn then return a.my_turn end
         return a.opponent:lower() < b.opponent:lower()
     end)
+    self.waiting_rows = rows                       -- "submit & next game" walks these
     return rows, turn_count
+end
+
+-- The next game waiting for your move (other than `gid`), or nil
+function App:next_waiting(gid)
+    for _, r in ipairs(self.waiting_rows or {}) do
+        if r.my_turn and r.game.id ~= gid then return r end
+    end
 end
 
 -- The board of a downloaded game as it stands now: { size, board, last }, move number
@@ -237,8 +258,14 @@ function App:show_grid(client, games, up)
     Env.with_progress(string.format("Checking your %d games…", #rows), function()
         local items = build()
         local screen
+        local view = large() and {
+            per_page = Env.settings():get("dgs.per_page"), borders = false, checker = true,
+            buttons = { { id = "list", label = "List" }, { id = "reload", label = "Reload" }, { id = "view", label = "View" } },
+            on_view = function() self:choose_view(function() self:show_grid(client, games, up) end) end,
+        } or {}
         screen = GridScreen:new{
-            title = string.format("Dragon Go Server  ·  %d to move", turn_count), items = items,
+            per_page = view.per_page, borders = view.borders, checker = view.checker, buttons = view.buttons, on_view = view.on_view,
+            title = string.format(large() and "DGS  ·  %d to move" or "Dragon Go Server  ·  %d to move", turn_count), items = items,
             on_select = function(item)
                 Env.safe("open game", function() self:open_game(client, item.row, function() self:open(up) end) end)
             end,
@@ -249,12 +276,19 @@ function App:show_grid(client, games, up)
             end,
             on_list = function() self:show_list(client, games, up) end,
             on_reload = function() self.reload_all = true; self:open(up) end,
+            stay_on_reload = large(),                                 -- the Elipsa: DGS stays on the screen while it reloads
             on_close = up,
         }
         UIManager:show(screen)
+        local old = self.grid_screen
+        self.grid_screen = screen
+        if old and old ~= screen and not old.closed then old.closed = true; UIManager:close(old) end      -- the reloaded page replaces the old one
         UIManager:setDirty(nil, "full")
     end)
 end
+
+-- Games per page on the grid: 1, 2, 4, 6 or 9 (kept in the settings)
+function App:choose_view(again) Env.choose_grid_view("dgs.per_page", again) end
 
 function App:show_list(client, games, up)
     up = up or function() self:go_home() end
@@ -413,6 +447,7 @@ function App:open_game(client, row, back)
                                         move_id = row.game.move_id, opponent = row.opponent }
         if not game then Env.info("Cannot show this game: " .. tostring(gerr)); return end
 
+        local screen
         local ctl = Controller.new{
             game = game,
             submit = function(p)
@@ -420,10 +455,19 @@ function App:open_game(client, row, back)
                 local ok, err = retrying(client, function()
                     return client:submit_move(p.gid, p.move_id, p.col, p.row, p.size, msg)
                 end)
-                if ok then self.pending_msgs[p.gid] = nil end
+                if ok then self.pending_msgs[p.gid] = nil; row.my_turn = false end
                 return ok, err
             end,
             chat = function() self:chat(client, row, true) end,
+            cross_lines = large(),
+            go_next = large() and function()
+                local nxt = self:next_waiting(gid)
+                if not nxt then return false end
+                screen.on_close = nil                                  -- leaving for another game, not for the grid
+                screen:close()
+                Env.safe("open game", function() self:open_game(client, nxt, back) end)
+                return true
+            end or nil,
             pending_message = function() return self.pending_msgs[gid] end,
             refresh = function()
                 local new_sgf = retrying(client, function() return client:download_sgf(gid) end)
@@ -437,8 +481,7 @@ function App:open_game(client, row, back)
             schedule = function(fn) UIManager:scheduleIn(0.15, function() Env.safe("dragon go server", fn) end) end,
             play_out = function(c) Env.safe("play out", function() self:play_out(c, row) end) end,
         }
-        local screen
-        ctl.on_change = function() if screen then screen:update() end end
+        ctl.on_change = function() if screen and not screen.closed then screen:update() end end
         screen = GameScreen:new{ controller = ctl, on_close = function() back() end }
         UIManager:show(screen)
         UIManager:setDirty(nil, "full")
@@ -458,6 +501,7 @@ function App:play_out(dgs_ctl, row)
         sgf = SGF.write(game.model.game),
         title = (row.opponent or "game") .. "  ·  play out",
         stage = staged and (staged.pass and { pass = true } or { col = staged.col, row = staged.row }) or nil,
+        return_button = large(),                   -- "Return to game": back to the position you came from
         edit_note = function(initial, cb)
             Env.text_dialog("Note for move " .. po.model:state().move_number, initial, "Save note", cb, true)
         end,
@@ -489,7 +533,7 @@ function App:open_replay(row, sgf, back, client)
     model:go_to_start_position()                  -- latest move, or move 40 for a finished game
     local storage = Env.storage()
     local ctl = ReviewController.new{
-        model = model, title = row.opponent .. "  ·  replay",
+        model = model, title = row.opponent .. "  ·  replay", back_button = large(),
         chat = client and function() self:chat(client, row, false) end or nil,
         edit_note = function(initial, cb)
             local InputDialog = require("ui/widget/inputdialog")

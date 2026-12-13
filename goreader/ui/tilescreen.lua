@@ -6,7 +6,9 @@
             title = "GOReader",
             tiles = { { id = "play", label = "Play", icon = "play" }, ... },
             cols = 4, rows = 4,
-            on_select = fn(tile),        -- the screen has been closed when this is called
+            on_select = fn(tile),        -- the screen has been closed when this is called, unless keep is set
+            keep = bool,                 -- leave this screen where it is when a tile is tapped: what the tile opens goes on
+                                         -- top of it, so that this is what shows while that loads and when it closes
             on_back = fn() | nil,        -- a second-level screen: "‹ Back" calls this
             on_close = fn() | nil,       -- the top screen: "✕" (or the Back key) closes it
         }
@@ -20,17 +22,21 @@ local Screen         = require("device").screen
 local Kit            = require("goreader.ui.kit")
 local Icons          = require("goreader.ui.icons")
 local safe           = require("goreader.ui.safe")
+local Topbar         = require("goreader.ui.topbar")
+local DeviceProfile  = require("goreader.app.device_profile")
 
 local Tiles = InputContainer:extend{
     name = "goreader_tiles", title = "", tiles = {}, cols = 4, rows = 4,
-    on_select = nil, on_back = nil, on_close = nil,
+    on_select = nil, on_back = nil, on_close = nil, keep = false,
 }
 
+Tiles.HOME_STRIP_MM = 19
+
 --[[ Pure layout. Returns { header, cells = { {x,y,w,h, icon = {x,y,size}, label = {x,y,w,h}} ... } } ]]
-function Tiles.layout(sw, sh, cols, rows, dp)
+function Tiles.layout(sw, sh, cols, rows, dp, header_h)
     dp = dp or function(n) return n end
     local pad = dp(10)
-    local header_h = dp(64)
+    header_h = header_h or dp(64)
     local top = header_h + pad
     local cell_w = math.floor((sw - (cols + 1) * pad) / cols)
     local cell_h = math.floor((sh - top - (rows + 1) * pad + pad) / rows)
@@ -56,28 +62,62 @@ function Tiles:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = self.sw, h = self.sh }
     self.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = self.dimen } } }
     self.key_events = { Back = { { "Back" } } }
-    self.lay = Tiles.layout(self.sw, self.sh, self.cols, self.rows, Kit.dp)
+    self.large = DeviceProfile.current().layout == "large"
+    -- the home page (no Back) has a taller strip, with the page's own icons beside the cross
+    self.tall = self.large and self.on_back == nil
+    self.lay = Tiles.layout(self.sw, self.sh, self.cols, self.rows, Kit.dp,
+        self.tall and Kit.mm(Tiles.HOME_STRIP_MM) or (self.large and Topbar.height() or nil))
     self._rects = { tiles = {} }
 end
 
 function Tiles:getSize() return self.dimen end
+
+-- Wi-Fi came on or went off: the icons that show it are drawn again
+function Tiles:onNetworkConnected() if not self.closed then UIManager:setDirty(self, "ui") end end
+function Tiles:onNetworkDisconnected() if not self.closed then UIManager:setDirty(self, "ui") end end
+
+-- Draw the page again soon (a switch was changed; what it does takes a moment): now, and a little later
+function Tiles:refresh_soon(delays)
+    UIManager:setDirty(self, "ui")
+    for _, d in ipairs(delays or { 1, 3, 8 }) do
+        UIManager:scheduleIn(d, function() if not self.closed then UIManager:setDirty(self, "ui") end end)
+    end
+end
 
 function Tiles:paintTo(bb, x, y)
     local L = self.lay
     Kit.fill(bb, x, y, self.sw, self.sh, Kit.WHITE)
     self._rects = { tiles = {} }
 
-    -- header
-    local hpx = math.floor(L.header.h * 0.44)
-    if self.on_back then
-        self._rects.back = { x = x, y = y, w = L.header.h * 1.8, h = L.header.h }
-        Kit.text_left(bb, x + Kit.dp(12), y + L.header.h / 2, "‹ Back", hpx, Kit.BLACK, true)
+    if self.large then
+        -- the icon strip: Back and Home on a second-level page, a cross on the home screen
+        local spec = { title = self.title, back = self.on_back ~= nil, home = self.on_back ~= nil, close = self.on_back == nil }
+        if self.tall then
+            spec.height_mm, spec.title_mm, spec.title_left = Tiles.HOME_STRIP_MM, 7, true
+            spec.icons = {}
+            for _, it in ipairs(self.header_items or {}) do
+                -- an icon can say how it stands now: `state()` gives { tint = "light" (switched off), chip = { text, active } }
+                local ok, st = true, nil
+                if it.state then ok, st = pcall(it.state) end
+                st = (ok and type(st) == "table") and st or {}
+                spec.icons[#spec.icons + 1] = { id = "h_" .. it.id, picture = it.picture, tint = st.tint, chip = st.chip }
+            end
+        end
+        local rects = Topbar.paint(bb, x, y, self.sw, spec)
+        for _, r in ipairs(rects) do self._rects[r.id] = r end
     else
-        self._rects.close = { x = x + self.sw - L.header.h * 1.4, y = y, w = L.header.h * 1.4, h = L.header.h }
-        Kit.text_right(bb, x + self.sw - Kit.dp(16), y + L.header.h / 2, "✕", hpx, Kit.BLACK, true)
+        -- header
+        local hpx = math.floor(L.header.h * 0.44)
+        if self.on_back then
+            self._rects.back = { x = x, y = y, w = L.header.h * 1.8, h = L.header.h }
+            Kit.text_left(bb, x + Kit.dp(12), y + L.header.h / 2, "‹ Back", hpx, Kit.BLACK, true)
+        else
+            self._rects.close = { x = x + self.sw - L.header.h * 1.4, y = y, w = L.header.h * 1.4, h = L.header.h }
+            Kit.text_right(bb, x + self.sw - Kit.dp(16), y + L.header.h / 2, "✕", hpx, Kit.BLACK, true)
+        end
+        Kit.text_centered(bb, x + self.sw / 2, y + L.header.h / 2, self.title, hpx, Kit.BLACK, true)
+        Kit.fill(bb, x, y + L.header.h - 2, self.sw, 2, Kit.BLACK)
     end
-    Kit.text_centered(bb, x + self.sw / 2, y + L.header.h / 2, self.title, hpx, Kit.BLACK, true)
-    Kit.fill(bb, x, y + L.header.h - 2, self.sw, 2, Kit.BLACK)
 
     -- tiles
     for i, tile in ipairs(self.tiles) do
@@ -101,7 +141,27 @@ function Tiles:onTap(_, ges)
     local p = ges.pos
     if self._rects.back and Kit.hit({ self._rects.back }, p.x, p.y) then self:_go_back(); return true end
     if self._rects.close and Kit.hit({ self._rects.close }, p.x, p.y) then self:close(); return true end
+    if self._rects.home and Kit.hit({ self._rects.home }, p.x, p.y) then
+        if Topbar.hooks.home and not self.closed then safe(Topbar.hooks.home) end        -- shows the home screen afresh, closing this one
+        return true
+    end
+    for _, it in ipairs(self.header_items or {}) do
+        local r = self._rects["h_" .. it.id]
+        if r and Kit.hit({ r }, p.x, p.y) then
+            if self.closed then return true end
+            if UIManager.getTopmostVisibleWidget and UIManager:getTopmostVisibleWidget() ~= self then return true end
+            if self.on_header then safe(self.on_header, it) end
+            return true
+        end
+    end
     local hit = Kit.hit(self._rects.tiles, p.x, p.y)
+    if hit and self.on_select and self.keep then
+        if self.closed then return true end
+        -- something is on top (a message while an action loads): the tap is not for the tiles
+        if UIManager.getTopmostVisibleWidget and UIManager:getTopmostVisibleWidget() ~= self then return true end
+        safe(self.on_select, hit.tile)
+        return true
+    end
     if hit and self.on_select then
         if self.closed then return true end
         self.closed = true

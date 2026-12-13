@@ -1,5 +1,5 @@
 --[[
-    goreader/ui/review_model.lua - everything the review screen needs to know,
+    goreader/ui/gamemodel.lua - everything the review screen needs to know,
     with no drawing in it (so it is tested here, not on the device).
 
     A Model wraps an SGF.Game. It answers "what do I show at this position?"
@@ -22,6 +22,25 @@ local Model = {}
 Model.__index = Model
 
 Model.MAX_CANDIDATES = 5
+
+-- A private SGF property on moves the reader played while studying a game: they are never the main line,
+-- even when played on from the game's last move.
+Model.PLAYED = "GRP"
+
+-- The reader's verdict on a move, kept in the standard SGF properties so other programs read them too
+Model.JUDGEMENTS = {
+    { id = "good", prop = "TE", value = "1", symbol = "!", name = "Good move" },
+    { id = "bad", prop = "BM", value = "1", symbol = "?", name = "Bad move" },
+    { id = "interesting", prop = "IT", value = "", symbol = "!?", name = "Interesting" },
+    { id = "doubtful", prop = "DO", value = "", symbol = "?!", name = "Doubtful" },
+}
+
+-- The verdict on a node, or nil
+function Model.judgement_of(node)
+    for _, j in ipairs(Model.JUDGEMENTS) do
+        if node.props[j.prop] then return j end
+    end
+end
 local KIND_RANK = { inaccuracy = 1, mistake = 2, blunder = 3 }
 local MARK_KINDS = { TR = true, SQ = true, CR = true, MA = true }
 
@@ -74,7 +93,7 @@ end
 local function on_main_line(node)
     local n = node
     while n.parent do
-        if n.parent.children[1] ~= n then return false end
+        if n.parent.children[1] ~= n or n.props[Model.PLAYED] then return false end
         n = n.parent
     end
     return true
@@ -351,6 +370,7 @@ function Model:state()
         black = player(g, "B"), white = player(g, "W"),
         komi = g:komi(), result = g:result(), date = g:date(), name = g:name(),
         comment = node:get("C", ""), analysis_note = note, node_name = node:get("N", ""),
+        judgement = Model.judgement_of(node), branch = self:branch_name(),
         marks = self.show_marks and mark_list(node, size) or {},
         variations = (self.show_variations and #node.children > 1) and self:variations() or {},
         sibling = sib, siblings = sibs,
@@ -394,15 +414,23 @@ function Model:play_move(col, row)
     local before = #g.current.children
     local node = g:add_move(color, col, row)
     local created = #node.parent.children > before
-    if created then self.dirty = true; self:refresh_analysis() end
+    if created then
+        if self.mark_played then node.props[Model.PLAYED] = { "1" } end
+        self.dirty = true; self:refresh_analysis()
+    end
     return node, created
 end
 
 function Model:play_pass()
     local g = self.game
+    local before = #g.current.children
     local node = g:add_pass(g:current_color())
-    self.dirty = true; self:refresh_analysis()
-    return node, true
+    local created = #node.parent.children > before
+    if created then
+        if self.mark_played then node.props[Model.PLAYED] = { "1" } end
+        self.dirty = true; self:refresh_analysis()
+    end
+    return node, created
 end
 
 -- Take back the current move (it and anything after it) and step to its parent
@@ -410,6 +438,51 @@ function Model:delete_current()
     local ok = self.game:delete_current()
     if ok then self.dirty = true; self:refresh_analysis() end
     return ok
+end
+
+-- Only the reader's own moves can be taken back, from the end of a line
+function Model:can_undo()
+    local node = self.game.current
+    return node.props[Model.PLAYED] ~= nil and #node.children == 0
+end
+
+-- ---------------------------------------------------------------------------
+-- Verdicts and branch names
+-- ---------------------------------------------------------------------------
+
+-- Set the verdict on the current move (an id from JUDGEMENTS), or clear it (nil)
+function Model:set_judgement(id)
+    local node = self.game.current
+    for _, j in ipairs(Model.JUDGEMENTS) do
+        node.props[j.prop] = nil
+    end
+    for _, j in ipairs(Model.JUDGEMENTS) do
+        if j.id == id then node.props[j.prop] = { j.value } end
+    end
+    self.dirty = true
+end
+
+-- The first move of the branch the current position is in, or nil on the main line
+function Model:branch_root()
+    local n = self.game.current
+    if on_main_line(n) then return nil end
+    while n.parent and not on_main_line(n.parent) do n = n.parent end
+    return n
+end
+
+function Model:branch_name()
+    local root = self:branch_root()
+    return root and root:get("N", "") or ""
+end
+
+-- Name the branch we are in; an empty name removes it. False on the main line.
+function Model:set_branch_name(text)
+    local root = self:branch_root()
+    if not root then return false end
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then root.props["N"] = nil else root.props["N"] = { text } end
+    self.dirty = true
+    return true
 end
 
 -- ---------------------------------------------------------------------------

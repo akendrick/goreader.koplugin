@@ -7,6 +7,9 @@
             refresh = function() -> { sgf, move_id, my_color } | nil, err,
             schedule = function(fn),      -- run fn after the screen showed "working"
             notify = function(text),      -- a pop-up message (optional)
+            go_next = function() -> true, -- (optional) closes this game and opens the next one waiting for you;
+                                          -- when given, the last confirmation offers SUBMIT & VIEW and SUBMIT & NEXT GAME
+            cross_lines = bool,           -- (optional) mark the chosen point with bold lines instead of dimming the board
         }
         GameScreen:new{ controller = c }       -- c.on_change is set by the screen
 
@@ -34,6 +37,7 @@ function Controller.new(opts)
         game = assert(opts.game), submit = opts.submit, refresh = opts.refresh,
         schedule = opts.schedule or function(fn) fn() end, notify = opts.notify or function() end,
         play_out = opts.play_out,          -- function(controller): opens the play-out board
+        go_next = opts.go_next, cross_lines = opts.cross_lines,
         chat = opts.chat,                  -- function(): the message window (a Chat button is shown when given)
         pending_message = opts.pending_message,   -- function() -> text waiting to go with the next move, or nil
         phase = nil,                       -- nil | "options" (CANCEL / PLAY OUT / SUBMIT) | "confirm"
@@ -50,7 +54,7 @@ local function changed(self) self.on_change() end
 function Controller:state()
     local g = self.game
     if not g:staged() then self.phase = nil end
-    local board, s = g:board_state(self.phase == "confirm" and "confirm" or "options")
+    local board, s = g:board_state(self.phase == "confirm" and "confirm" or "options", self.cross_lines)
     local st = {
         title = (g.opponent and (g.opponent .. "  ·  ") or "") .. s.size .. "x" .. s.size,
         counter = s.move_number .. " / " .. s.total,
@@ -59,8 +63,12 @@ function Controller:state()
         to_move = (not g:finished()) and g:next_color() or nil,
         board = board, status = g:status_line(),
         comment = (g:staged() and "") or ((s.comment ~= "" and s.comment) or s.analysis_note or ""),
-        busy = self.busy,
+        busy = self.busy, back_button = self.cross_lines,         -- the Elipsa's DGS screens: a Back button at the bottom
+        timeline = { total = s.total, current = s.move_number },  -- the dots under the board (the Elipsa)
     }
+    -- the last messages of the game, for screens with room to show them under the board (the Elipsa's)
+    local chat = g:chat_lines(6)
+    if #chat > 0 then st.chat_lines = chat end
     -- always say where the latest move is: the current move is what you came to see
     local lm = Last.text(s.last, s.size, s.move_number)
     if lm and not g:staged() and not (g.message and g.message ~= "") then
@@ -72,6 +80,11 @@ function Controller:state()
             local with = self.pending_message and self.pending_message()
             st.bottom = { kind = "confirm", prompt = "Submit " .. what .. (with and " (with your message)" or "") .. " to Dragon Go Server?",
                           buttons = { { id = "cancel", label = "Cancel" }, { id = "confirm", label = "CONFIRM MOVE", style = "primary" } } }
+            if self.go_next then                          -- after sending: look at the game, or go straight on to the next one
+                st.bottom.buttons = { { id = "cancel", label = "Cancel" },
+                                      { id = "confirm", label = "SUBMIT & VIEW", style = "primary" },
+                                      { id = "confirm_next", label = "SUBMIT & NEXT", style = "primary" } }
+            end
         else
             st.bottom = { kind = "confirm", prompt = what .. ": what next?",
                           buttons = { { id = "cancel", label = "CANCEL" }, { id = "playout", label = "PLAY OUT" },
@@ -108,6 +121,8 @@ end
 
 function Controller:_do_submit()
     local g = self.game
+    local want_next = self.after_submit == "next"
+    self.after_submit = nil
     local payload = g:confirm_payload()
     local ok, err = self.submit(payload)
     if not ok then
@@ -129,6 +144,12 @@ function Controller:_do_submit()
         end
     end
     self.busy = false
+    if want_next and self.go_next and g.sent then
+        -- never move on past a warning: the player has to look at the game
+        if (g.message or ""):find("^WARNING") then return changed(self) end
+        if self.go_next() then return end
+        g.message = "Move sent. No other game is waiting for you."
+    end
     changed(self)
 end
 
@@ -151,6 +172,9 @@ function Controller:_do_refresh()
     changed(self)
 end
 
+-- A tap on the dots under the board
+function Controller:goto_move(n) self.game.message = nil; self.game.model:goto_move(n) end
+
 function Controller:button(id)
     local g = self.game
     if self.busy then return end
@@ -159,6 +183,8 @@ function Controller:button(id)
     elseif id == "prev" then m:prev(); g.message = nil
     elseif id == "next" then m:next(); g.message = nil
     elseif id == "last" then m:last(); g.message = nil
+    elseif id == "back10" then m:prev(10); g.message = nil
+    elseif id == "ahead10" then m:next(10); g.message = nil
     elseif id == "cancel" then
         if self.phase == "confirm" then self.phase = "options"      -- one step back: the three choices
         else g:cancel(); self.phase = nil end                        -- CANCEL: back to the last move
@@ -169,8 +195,9 @@ function Controller:button(id)
     elseif id == "pass" then
         local ok, why = g:stage_pass()
         if not ok then g.message = REASONS[why] or "Cannot pass now." else self.phase = "options" end
-    elseif id == "confirm" then
+    elseif id == "confirm" or id == "confirm_next" then
         if not g:begin_submit() then return end
+        self.after_submit = (id == "confirm_next") and "next" or nil
         self.busy = true
         self.schedule(function() self:_do_submit() end)
     elseif id == "chat" then

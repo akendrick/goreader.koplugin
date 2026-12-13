@@ -7,11 +7,11 @@
 
 local Booklist = {}
 
-Booklist.DEFAULT_DIR = "/mnt/onboard/.goreader/books"
+Booklist.DEFAULT_DIR = require("goreader.services.paths").under("/.goreader/books")
 
 -- "sg0189_sg_shup_sample (GOReader).epub" -> "sg0189 sg shup sample"
 function Booklist.title(file_name)
-    local t = file_name:gsub("%.[eE][pP][uU][bB]$", ""):gsub("%s*%(GOReader%)%s*$", "")
+    local t = file_name:gsub("%.[eE][pP][uU][bB]$", ""):gsub("%s*%(GOReader%)%s*$", ""):gsub("%.[kK][eE][pP][uU][bB]$", "")
     t = t:gsub("[_]+", " "):gsub("%s+", " ")
     return (t:match("^%s*(.-)%s*$"))
 end
@@ -41,6 +41,76 @@ function Booklist.scan(dir, lfs)
         return a.file < b.file
     end)
     return out
+end
+
+-- ---------------------------------------------------------------------------
+-- The same book under different file names
+-- ---------------------------------------------------------------------------
+
+local function plain(text)
+    return (text:lower():gsub("[^%w\128-\255]+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+
+--[[ What a file name says the book is: { title, subtitle, volume, authors = {word = true} }.
+     "5 Attack and Defense - Akira Ishida 9 dan, James Davies (GOReader).epub" and
+     "Attack and Defense_ Elementary Go Series, Volume 5 - Akira Ishida 9 dan & James Davies.kepub.epub"
+     are one book. ("_" is what a file name has where the title had a colon.) ]]
+function Booklist.identity(file_name)
+    local name = Booklist.title_raw(file_name)
+    local title, author = name:match("^(.*) %- (.-)$")
+    title, author = title or name, author or ""
+    title = title:gsub(",%s*[Tt]he$", ""):gsub("^[Tt]he%s+", "")
+    local main, subtitle = title:match("^(.-)%s*[_:]%s*(.*)$")
+    main, subtitle = main or title, subtitle or ""
+    local volume = subtitle:lower():match("volume%s+(%d+)") or main:lower():match("volume%s+(%d+)")
+    local number, rest = main:match("^(%d+)%s+(.+)$")          -- "5 Attack and Defense": the series number first
+    if number then volume, main = volume or number, rest end
+    main = main:gsub(",%s*[Vv]olume%s+%d+", "")
+    local authors = {}
+    for word in plain(author):gmatch("%S+") do
+        if #word >= 3 and word ~= "dan" and word ~= "and" then authors[word] = true end
+    end
+    return { title = plain(main), subtitle = plain((subtitle:gsub(",%s*[Tt]he$", ""))), volume = volume, authors = authors }
+end
+
+function Booklist.title_raw(file_name)
+    return (file_name:gsub("%.[eE][pP][uU][bB]$", ""):gsub("%s*%(GOReader%)%s*$", ""):gsub("%.[kK][eE][pP][uU][bB]$", ""))
+end
+
+function Booklist.same_book(a, b)
+    if a.title ~= b.title or a.title == "" then return false end
+    if a.volume and b.volume and a.volume ~= b.volume then return false end
+    if a.subtitle ~= "" and b.subtitle ~= "" and a.subtitle ~= b.subtitle and not (a.volume and b.volume) then return false end
+    if next(a.authors) == nil or next(b.authors) == nil then return true end
+    for word in pairs(a.authors) do
+        if b.authors[word] then return true end
+    end
+    return false
+end
+
+--[[ One entry per book: { book = the copy to open, copies = { every copy } }, in the order given.
+     The copy to open is the one already being read, else one already prepared, else the largest
+     (the one most likely to have all its pictures). reading(book) -> true when it has a saved place. ]]
+function Booklist.group(books, reading)
+    local groups = {}
+    local function rank(b)
+        return (b.prepared and reading and reading(b)) and 3 or (b.prepared and 2 or 1)
+    end
+    for _, b in ipairs(books) do
+        local id = Booklist.identity((b.source or b.path):match("([^/]+)$") or b.title)
+        local found
+        for _, g in ipairs(groups) do
+            if Booklist.same_book(g.id, id) then found = g; break end
+        end
+        if not found then
+            groups[#groups + 1] = { id = id, book = b, copies = { b } }
+        else
+            found.copies[#found.copies + 1] = b
+            local better = rank(b) > rank(found.book)
+            if better or (rank(b) == rank(found.book) and (b.size or 0) > (found.book.size or 0)) then found.book = b end
+        end
+    end
+    return groups
 end
 
 function Booklist.size_text(bytes)

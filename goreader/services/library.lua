@@ -82,8 +82,11 @@ function Library:scan()
         else
             local h = Library.read_header(text)
             h.path, h.file = f.path, f.name
+            h.added = self.storage.mtime and self.storage:mtime(f.path) or 0       -- when it arrived (or was last saved)
             h.title = title_for(h, f.name)
             h.finished = h.result ~= ""
+            -- engine notes (see core/analysis.lua), ours or AI Sensei's
+            h.analysed = text:find("GA[wr=", 1, true) ~= nil or text:find("AP[ai-sensei", 1, true) ~= nil
             h.search = (h.black .. " " .. h.white .. " " .. h.name .. " " .. h.event .. " " .. f.name):lower()
             self.entries[#self.entries + 1] = h
         end
@@ -94,11 +97,18 @@ end
 local SORTS = {
     name   = function(a, b) return a.title:lower() < b.title:lower() end,
     date   = function(a, b) if a.date ~= b.date then return a.date > b.date end return a.file < b.file end,
+    added  = function(a, b) if a.added ~= b.added then return a.added > b.added end return a.file > b.file end,
     recent = function(a, b) if a.date ~= b.date then return a.date > b.date end return a.file > b.file end,
     moves  = function(a, b) if a.moves ~= b.moves then return a.moves > b.moves end return a.file < b.file end,
+    -- the games the engine has looked at first, the newest of them first, then the others in the same way
+    analysed = function(a, b)
+        if (a.analysed or false) ~= (b.analysed or false) then return a.analysed == true end
+        if a.added ~= b.added then return a.added > b.added end
+        return a.file > b.file
+    end,
 }
 
---[[ opts: sort ("name" | "date" | "recent" | "moves"), filter (text, matches
+--[[ opts: sort ("added" newest first | "analysed" | "name" | "date" | "recent" | "moves"), filter (text, matches
      players, game name, event and file name), unfinished (only games without a result) ]]
 function Library:page(page, per_page, opts)
     opts = opts or {}
@@ -117,6 +127,15 @@ function Library:page(page, per_page, opts)
     for i = (page - 1) * per_page + 1, math.min(#list, page * per_page) do items[#items + 1] = list[i] end
     return { items = items, page = page, pages = pages, total = #list }
 end
+
+-- The orders offered to the reader, in the order of the menu: { key, label }
+Library.SORT_CHOICES = {
+    { "added", "Recently added" },
+    { "analysed", "Analysed games first" },
+    { "date", "Game date" },
+    { "name", "Name (A to Z)" },
+    { "moves", "Most moves" },
+}
 
 -- One-line description for a row: "19x19  W+R  2026-10-03  187 moves"
 function Library.describe(e)

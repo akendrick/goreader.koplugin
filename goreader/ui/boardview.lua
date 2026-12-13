@@ -10,6 +10,7 @@
       last   = { col, row, color } | { pass = true },   marker on the last move
       marks  = { {kind="TR"|"SQ"|"CR"|"MA"|"LB", col,row,text} },
       focus  = { col,row,color },   slightly dim the board (80% ink), draw this stone at full strength
+      cross  = { col,row },         draw the row and column through this point in bold, with its two labels (nothing is dimmed)
       pending = { col,row,color },  a move chosen but not yet confirmed: ringed, board not dimmed
       candidates = { {col,row,label,winrate,played} }, engine suggestions (A, B, ...)
       variations = { {col,row,label} },                 next-move choices (A, B, ...)
@@ -149,12 +150,15 @@ function BoardView.paint(bb, x, y, lay, state, opts)
     local x0, y0 = BoardView.px(lay, 1, 1)
     local x1, y1 = BoardView.px(lay, size, size)
     local gw = math.max(1, math.floor(cell / 22))
+    local cross = state.cross
+    local bold = math.max(gw + 3, math.floor(cell / 9))        -- the two lines through a chosen point
     for i = 1, size do
         local px = BoardView.px(lay, i, 1)
         local _, py = BoardView.px(lay, 1, i)
         local w = (i == 1 or i == size) and gw + 1 or gw
-        Kit.fill(bb, x + px - math.floor(w / 2), y + y0, w, y1 - y0 + 1, ink)
-        Kit.fill(bb, x + x0, y + py - math.floor(w / 2), x1 - x0 + 1, w, ink)
+        local vw, hw = (cross and cross.col == i) and bold or w, (cross and cross.row == i) and bold or w
+        Kit.fill(bb, x + px - math.floor(vw / 2), y + y0, vw, y1 - y0 + 1, ink)
+        Kit.fill(bb, x + x0, y + py - math.floor(hw / 2), x1 - x0 + 1, hw, ink)
     end
     for _, s in ipairs(STARS[size] or {}) do
         local sx, sy = BoardView.px(lay, s[1], s[2])
@@ -166,8 +170,9 @@ function BoardView.paint(bb, x, y, lay, state, opts)
         local px = math.max(10, math.floor(lay.label * 0.62))
         for i = 1, size do
             local cx, cy = BoardView.px(lay, i, i)
-            Kit.text_centered(bb, x + cx, y + lay.label * 0.5, LETTERS:sub(i, i), px, focus and Kit.DARK or Kit.GRAY)
-            Kit.text_centered(bb, x + lay.label * 0.5, y + cy, tostring(size - i + 1), px, focus and Kit.DARK or Kit.GRAY)
+            local hot_c, hot_r = cross and cross.col == i, cross and cross.row == i       -- the chosen point's own labels, bold
+            Kit.text_centered(bb, x + cx, y + lay.label * 0.5, LETTERS:sub(i, i), px, hot_c and Kit.BLACK or (focus and Kit.DARK or Kit.GRAY), hot_c or nil)
+            Kit.text_centered(bb, x + lay.label * 0.5, y + cy, tostring(size - i + 1), px, hot_r and Kit.BLACK or (focus and Kit.DARK or Kit.GRAY), hot_r or nil)
         end
     end
 

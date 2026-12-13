@@ -17,7 +17,7 @@
 
 local SGF         = require("goreader.core.sgf")
 local Game        = require("goreader.core.game")
-local ReviewModel = require("goreader.ui.review_model")
+local ReviewModel = require("goreader.ui.gamemodel")
 local GTP         = require("goreader.engine.gtp")
 
 local DGSGame = {}
@@ -43,6 +43,26 @@ end
 -- ---------------------------------------------------------------------------
 -- Whose turn, where we are
 -- ---------------------------------------------------------------------------
+
+-- The comments on the moves of the main line, as lines like "#12 White: nice move"; the last `n` of them (all when nil)
+function DGSGame:chat_lines(n)
+    local lines = {}
+    local node, i = self.model.game.root.children[1], 1
+    while node do
+        local c = node:get("C", "")
+        if c ~= "" then
+            local who = node.props.B and "Black" or (node.props.W and "White" or "")
+            lines[#lines + 1] = "#" .. i .. (who ~= "" and (" " .. who) or "") .. ": " .. c:gsub("%s*\n%s*", " ")
+        end
+        node, i = node.children[1], i + 1
+    end
+    if n and #lines > n then
+        local out = {}
+        for k = #lines - n + 1, #lines do out[#out + 1] = lines[k] end
+        return out
+    end
+    return lines
+end
 
 function DGSGame:next_color() return self.replay:to_move() end
 
@@ -153,8 +173,9 @@ end
 
 --[[ A BoardView state for the current position. The staged move is drawn
      ringed (mode "options", the default) or as the focus stone on a slightly
-     dimmed board (mode "confirm"). ]]
-function DGSGame:board_state(mode)
+     dimmed board (mode "confirm"). With `cross` the staged move is ringed in both modes and the row and column
+     through it are drawn in bold instead of dimming the board. ]]
+function DGSGame:board_state(mode, cross)
     local s = self.model:state()
     local board = {}
     for r = 1, s.size do
@@ -169,7 +190,8 @@ function DGSGame:board_state(mode)
     if m and not m.pass then
         board[m.row][m.col] = m.color
         local spot = { col = m.col, row = m.row, color = m.color }
-        if mode == "confirm" then st.focus = spot else st.pending = spot end      -- dim the board only when confirming
+        if cross then st.pending, st.cross = spot, { col = m.col, row = m.row }       -- bold lines through the point, nothing dimmed
+        elseif mode == "confirm" then st.focus = spot else st.pending = spot end      -- dim the board only when confirming
         st.last, st.marks, st.variations, st.candidates = nil, nil, nil, nil
     end
     return st, s

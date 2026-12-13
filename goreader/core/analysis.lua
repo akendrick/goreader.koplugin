@@ -26,6 +26,79 @@ local Analysis = {}
 
 Analysis.THRESHOLDS = { inaccuracy = 0.05, mistake = 0.10, blunder = 0.20 }   -- winrate lost
 
+--[[ The same in points lost, which the analysis screen uses: in a handicap or one-sided game the win rate sits near
+     0 or 100% and hides large mistakes. About as many marks as AI Sensei gives the same games. ]]
+Analysis.POINTS = { mistake = 7, blunder = 15 }
+
+-- The major errors among Analysis.review's rows, by points lost: { move, color, node, loss, kind }
+function Analysis.errors(reviews, points)
+    points = points or Analysis.POINTS
+    local out = {}
+    for _, r in ipairs(reviews) do
+        local loss = r.loss_score
+        if loss and loss >= points.mistake then
+            out[#out + 1] = { move = r.move, color = r.color, node = r.node, loss = loss,
+                              kind = loss >= points.blunder and "blunder" or "mistake" }
+        end
+    end
+    return out
+end
+
+-- ---------------------------------------------------------------------------
+-- Files exported by AI Sensei (ai-sensei.com) carry their review as comments and side lines
+-- ---------------------------------------------------------------------------
+
+function Analysis.is_sensei(game)
+    return game.root:get("AP", ""):lower():find("ai%-sensei") ~= nil
+end
+
+-- Black's lead from "Black is ahead by 48.4 points", or nil
+local function sensei_lead(comment)
+    local who, points = comment:match("(%a+) is ahead by ([%d%.]+)")
+    points = tonumber(points)
+    if not points or (who ~= "Black" and who ~= "White") then return nil end
+    return who == "Black" and points or -points
+end
+
+--[[ AI Sensei's own mistakes and the score where it gives one, from the main line; nil for other files.
+     { errors = { { move, color, node, loss, kind, score } }, scores = { [move] = Black's lead } } ]]
+function Analysis.sensei(game)
+    if not Analysis.is_sensei(game) then return nil end
+    local out = { errors = {}, scores = {} }
+    local node, n = game.root, 0
+    while node do
+        local color = node:move()
+        if color then
+            n = n + 1
+            local comment = node:get("C", "")
+            local loss = tonumber(comment:match("This move is ([%d%.]+) points worse"))
+            local lead = sensei_lead(comment)
+            if lead then out.scores[n] = lead end
+            if loss then
+                out.errors[#out.errors + 1] = { move = n, color = color, node = node, loss = loss, score = lead,
+                    kind = loss >= Analysis.POINTS.blunder and "blunder" or "mistake" }
+            end
+        end
+        node = node.children[1]
+    end
+    return out
+end
+
+-- The moves AI Sensei "would play" instead of the game move that follows `node`: the side lines saying so
+function Analysis.sensei_choices(game, node)
+    local out = {}
+    for i = 2, #node.children do
+        local child = node.children[i]
+        local comment = child:get("C", "")
+        local _, coord = child:move()
+        local c = coord and SGF.sgf_to_coord(coord, game.board_size)
+        if c and comment:find("I would play here", 1, true) then
+            out[#out + 1] = { col = c.col, row = c.row, node = child, score = sensei_lead(comment) }
+        end
+    end
+    return out
+end
+
 -- ---------------------------------------------------------------------------
 -- Encoding values into properties
 -- ---------------------------------------------------------------------------

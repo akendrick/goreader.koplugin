@@ -50,11 +50,17 @@ Settings.SCHEMA = {
     ["view.move_numbers"] = { default = false,   check = is_bool },
     ["view.games_per_page"] = { default = 9,     check = int_between(3, 20) },
     ["dgs.user"]         = { default = "",       check = short_string },
+    ["dgs.per_page"]     = { default = 6,        check = enum(1, 2, 4, 6, 9) },   -- games per page on the Elipsa's game grid
+    ["library.per_page"] = { default = 6,        check = enum(1, 2, 4, 6, 9, 12, 16, 20, 25, 30) },   -- the same for the saved games, up to 6 across and 5 down
+    ["library.list_per_page"] = { default = 20,  check = int_between(8, 40) },    -- rows on a page of the saved games' list (Elipsa)
+    ["library.sort"]     = { default = "added",  check = enum("added", "analysed", "date", "name", "moves") },   -- the order of the saved games (newest added first)
     ["ogs.user"]         = { default = "",       check = short_string },
     ["ogs.chat"]         = { default = true,     check = is_bool },
     ["view.ogs_refresh_every"] = { default = 10, check = int_between(0, 100) },
     ["view.ogs_button_pause"] = { default = 1, check = half_seconds },
     ["ogs.keep_awake"]   = { default = true,     check = is_bool },
+    -- which set of screens to use: "auto" decides from the device (see goreader/app/device_profile.lua)
+    ["device.layout"]    = { default = "auto",   check = enum("auto", "forma", "large") },
     -- optional parts of GOReader, off until turned on in Settings > Optional features
     ["features.dgs"]     = { default = false, check = is_bool },
     ["features.joseki"]  = { default = false, check = is_bool },

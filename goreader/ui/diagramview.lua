@@ -25,6 +25,8 @@ local DiagramView = InputContainer:extend{
     spec = nil,
     top = nil,                    -- screen y where the diagram was (optional)
     on_close = nil,               -- function() called after closing
+    easy_close = false,           -- also close on a tap outside the diagram or a swipe, like other popups
+    on_note = nil,                -- function(frame): keep this diagram, at this move, as a Go Note
     reply_delay = 0.4,            -- seconds, as in the book
     autoplay_delay = 1.0,
 }
@@ -83,6 +85,11 @@ end
 -- Button rows: list of { id, label } for the diagram kind
 function DiagramView.buttons_for(kind)
     if kind == "replay" then
+        if require("goreader.app.device_profile").current().layout == "large" then
+            -- the Elipsa, left to right: back to the start, back one move, (Note), close, play, and Next move at the
+            -- right-hand end, where the thumb rests when the reader is held in both hands
+            return { { "start", "|<" }, { "prev", "<" }, { "close", "✕" }, { "play", "▶" }, { "next", ">" } }
+        end
         return { { "start", "|<" }, { "prev", "<" }, { "next", ">" }, { "play", "▶" }, { "close", "✕" } }
     end
     return { { "reset", "Reset" }, { "close", "✕" } }
@@ -106,7 +113,10 @@ function DiagramView:init()
     self.sw, self.sh = Screen:getWidth(), Screen:getHeight()
     self.lay = DiagramView.layout(self.sw, self.sh, spec, self.top, Screen:scaleBySize(8), Screen:scaleBySize(36))
     self.dimen = Geom:new{ x = 0, y = self.lay.y, w = self.lay.w, h = self.lay.h }
-    self.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = self.dimen } } }
+    local range = self.dimen
+    if self.easy_close then range = Geom:new{ x = 0, y = 0, w = self.sw, h = self.sh } end
+    self.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = range } } }
+    if self.easy_close then self.ges_events.Swipe = { GestureRange:new{ ges = "swipe", range = range } } end
     self.key_events = {
         Close = { { "Back" } },
         Next = { { { "RPgFwd", "LPgFwd", "Right" } }, event = "NavKey", args = "next" },
@@ -114,6 +124,10 @@ function DiagramView:init()
     }
     self.playing = false
     self._buttons = DiagramView.buttons_for(spec.kind)
+    if self.on_note then       -- the Elipsa: between Back and Cancel; the Forma, as before, before the last button
+        local large = spec.kind == "replay" and require("goreader.app.device_profile").current().layout == "large"
+        table.insert(self._buttons, large and 3 or #self._buttons, { "note", "Note" })
+    end
 end
 
 function DiagramView:getSize() return self.dimen end
@@ -266,6 +280,12 @@ end
 function DiagramView:do_button(id)
     local d = self.diagram
     if id == "close" then return self:close() end
+    if id == "note" then
+        local frame, keep = d.frame, self.on_note
+        self:close()
+        keep(frame)
+        return true
+    end
     if id == "play" then
         if self.playing then self:stop_autoplay()
         else
@@ -301,6 +321,7 @@ function DiagramView:onTap(_, ges)
     local p = ges.pos
     local lay = self.lay
     local rel_y = p.y - lay.y
+    if self.easy_close and (rel_y < 0 or rel_y >= lay.h) then return self:close() end        -- outside the diagram
     -- board
     if p.x >= lay.board.x and p.x < lay.board.x + lay.board.w and rel_y >= lay.board.y and rel_y < lay.board.y + lay.board.h then
         if self.spec.kind == "quiz" then self:do_board_tap(p.x, p.y) end
@@ -320,6 +341,13 @@ function DiagramView:onTap(_, ges)
         end
     end
     return true
+end
+
+-- A swipe puts the diagram away (not one along the slider, where a finger may be dragging)
+function DiagramView:onSwipe(_, ges)
+    local sl, y = self.lay.slider, ges.pos.y - self.lay.y
+    if sl and y >= sl.y and y < sl.y + sl.h then return true end
+    return self:close()
 end
 
 -- The physical page-turn buttons step the diagram like the on-screen ones

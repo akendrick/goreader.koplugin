@@ -11,6 +11,7 @@ local Font       = require("ui/font")
 local RenderText = require("ui/rendertext")
 local Blitbuffer = require("ffi/blitbuffer")
 local Screen     = require("device").screen
+local DeviceProfile = require("goreader.app.device_profile")      -- pure data and arithmetic, no screens
 
 local Kit = {}
 
@@ -22,6 +23,7 @@ Kit.MID   = Blitbuffer.Color8(0xAA)
 Kit.LIGHT = Blitbuffer.Color8(0xDD)
 Kit.PALE  = Blitbuffer.Color8(0xF0)
 Kit.FADE  = Blitbuffer.Color8(0xCC)
+Kit.ZEBRA = Blitbuffer.Color8(0xF5)           -- the light bands of a striped list: very light, so boards stand out on it
 -- While a move is being confirmed the board is only SLIGHTLY dimmed: ink at 80% black
 Kit.FADE_INK = Blitbuffer.Color8(0x33)
 
@@ -48,6 +50,25 @@ end
 
 -- Screen pixels for a size designed for a ~160 dpi screen
 function Kit.dp(n) return Screen:scaleBySize(n) end
+
+-- ---------------------------------------------------------------------------
+-- Physical sizes (millimetres), for screens whose density differs a lot from the Forma's.
+-- Pixel sizes look 32 % larger on the Elipsa 2E (227 dpi) than on the Forma (300 dpi) and dp sizes scale in their own
+-- way, so the Elipsa screens ask for what they mean: "a button 9 mm tall". The Forma screens do not use these.
+-- ---------------------------------------------------------------------------
+
+Kit.MM_FALLBACK = 160 / 25.4          -- pixels per mm when the density is not known (a ~160 dpi screen)
+Kit.MIN_TOUCH_MM = 8                  -- the smallest comfortable height for a button, for finger and pen
+
+function Kit.px_per_mm()
+    local p = DeviceProfile.current()
+    return (p and p.px_per_mm) or Kit.MM_FALLBACK
+end
+function Kit.mm(n) return math.floor(n * Kit.px_per_mm() + 0.5) end           -- millimetres to pixels
+function Kit.to_mm(px) return px / Kit.px_per_mm() end                         -- pixels to millimetres
+function Kit.at_least_mm(px, mm) return math.max(px, Kit.mm(mm)) end            -- never smaller than `mm` millimetres
+function Kit.touch_px(px) return Kit.at_least_mm(px, Kit.MIN_TOUCH_MM) end      -- a button height that is easy to hit
+function Kit.face_mm(mm, bold) return Kit.face(Kit.mm(mm), bold) end           -- a font whose size is `mm` millimetres
 
 -- ---------------------------------------------------------------------------
 -- Text

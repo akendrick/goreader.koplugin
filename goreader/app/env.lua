@@ -11,8 +11,9 @@ local Env = {}
 
 -- All of GOReader's files (saved games, books, settings, the engine) live in a hidden folder, so KOReader and
 -- the Kobo do not list them. Games copied over USB go into the visible drop box, which is emptied into games/.
-Env.ROOT = "/mnt/onboard/.goreader"
-Env.OLD_ROOT = "/mnt/onboard/GOReader"
+local Paths = require("goreader.services.paths")
+Env.ROOT = Paths.under("/.goreader")             -- /mnt/onboard/.goreader on a Kobo; under KOReader's home folder elsewhere
+Env.OLD_ROOT = Paths.under("/GOReader")
 Env.DROP_BOX = Env.OLD_ROOT .. "/import"
 
 -- Run fn; a Lua error becomes a message on screen (and in the log), not a crash
@@ -136,15 +137,55 @@ function Env.write_message(title, history, ok_label, cb)
     dlg:onShowKeyboard()
 end
 
--- A dialog with one button per choice: choices = { {id, label}, ... }; cb(id)
-function Env.choice_dialog(title, choices, cb)
+-- The games-per-page choice of a thumbnail grid (1, 2, 4, 6 or 9; `counts` for others), kept in the setting `key`;
+-- `again` shows the grid afresh
+function Env.choose_grid_view(key, again, counts)
+    local s = Env.settings()
+    local now = s:get(key)
+    local choices = {}
+    for _, n in ipairs(counts or { 1, 2, 4, 6, 9 }) do
+        choices[#choices + 1] = { n, (n == now and "● " or "") .. n .. (n == 1 and " game per page" or " games per page") }
+    end
+    Env.choice_dialog("View: games per page", choices, function(n)
+        if n and n ~= now then s:set(key, n); s:save() end
+        again()
+    end, again)
+end
+
+-- Is Wi-Fi on? And switch it (KOReader shows its own "Turning Wi-Fi on" message)
+function Env.wifi_on()
+    local ok, on = pcall(function() return require("ui/network/manager"):isWifiOn() end)
+    return ok and on and true or false
+end
+
+function Env.toggle_wifi(done)
+    local NetworkMgr = require("ui/network/manager")
+    if NetworkMgr:isWifiOn() then NetworkMgr:toggleWifiOff(done) else NetworkMgr:toggleWifiOn(done) end
+end
+
+-- A choice of how many rows a list shows on a page, kept in the setting `key`
+function Env.choose_count(key, title, counts, again)
+    local s = Env.settings()
+    local now = s:get(key)
+    local choices = {}
+    for _, n in ipairs(counts) do choices[#choices + 1] = { n, (n == now and "● " or "") .. n .. " rows" } end
+    Env.choice_dialog(title, choices, function(n)
+        if n and n ~= now then s:set(key, n); s:save() end
+        again()
+    end, again)
+end
+
+-- A dialog with one button per choice: choices = { {id, label}, ... }; cb(id).
+-- on_cancel, when given, runs if the dialog is dismissed by tapping outside it.
+function Env.choice_dialog(title, choices, cb, on_cancel)
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     local buttons = {}
     for _, c in ipairs(choices) do
         buttons[#buttons + 1] = { { text = c[2], callback = function() UIManager:close(dialog); cb(c[1]) end } }
     end
-    dialog = ButtonDialog:new{ title = title, buttons = buttons }
+    dialog = ButtonDialog:new{ title = title, buttons = buttons,
+        tap_close_callback = on_cancel and function() on_cancel() end or nil }
     UIManager:show(dialog)
 end
 
@@ -276,6 +317,14 @@ end
 
 --[[ Board coordinates (the letters and numbers along the edges) on every board except Go books:
      on by default. Off, the board grows a little into the space they took. ]]
+-- Which reader this is and which screens to use (Settings "device.layout" can force one; "auto" decides from the device)
+function Env.device_profile()
+    local DeviceProfile = require("goreader.app.device_profile")
+    local ok, choice = pcall(function() return Env.settings():get("device.layout") end)
+    DeviceProfile.use_override(ok and choice or "auto")                  -- the screens ask DeviceProfile.current() themselves
+    return DeviceProfile.current()
+end
+
 function Env.coordinates_on()
     local ok, s = pcall(Env.settings)
     if not ok or not s then return true end

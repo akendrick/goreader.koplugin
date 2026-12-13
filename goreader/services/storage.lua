@@ -14,7 +14,7 @@
 local Storage = {}
 Storage.__index = Storage
 
-Storage.DEFAULT_ROOT = "/mnt/onboard/.goreader"
+Storage.DEFAULT_ROOT = require("goreader.services.paths").under("/.goreader")
 
 -- ---------------------------------------------------------------------------
 -- Filesystem adapters
@@ -79,6 +79,9 @@ function Storage.lfs_fs(lfs)
     function fs.remove(path) return os.remove(path) end
     function fs.size(path)
         local a = lfs.attributes(path); return a and a.size
+    end
+    function fs.mtime(path)
+        local a = lfs.attributes(path); return a and a.modification
     end
     return fs
 end
@@ -158,6 +161,13 @@ function Storage:write(path, data)
         return false, "rename failed: " .. tostring(rerr)
     end
     return true
+end
+
+-- When the file was last written (seconds), or 0 when the filesystem cannot say
+function Storage:mtime(path)
+    local fn = self.fs.mtime
+    local t = fn and fn(path)
+    return tonumber(t) or 0
 end
 
 function Storage:read(path)

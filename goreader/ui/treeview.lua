@@ -15,8 +15,9 @@ local Geom           = require("ui/geometry")
 local Screen         = require("device").screen
 local Kit            = require("goreader.ui.kit")
 local TreeLayout     = require("goreader.ui.treelayout")
+local Model          = require("goreader.ui.gamemodel")
 
-local TreeView = InputContainer:extend{ name = "goreader_treeview", model = nil, on_close = nil }
+local TreeView = InputContainer:extend{ name = "goreader_treeview", model = nil, on_close = nil, main_button = false }
 
 -- ---------------------------------------------------------------------------
 -- Geometry (pure)
@@ -111,14 +112,26 @@ function TreeView:paintTo(bb, x, y)
                 local label = n.color and tostring(n.number) or "S"
                 Kit.text_centered(bb, cx, cy, label, math.floor(r * (#label > 2 and 0.85 or 1.05)),
                     n.color == "B" and Kit.WHITE or Kit.BLACK, true)
+                local verdict = Model.judgement_of(n.node)
+                if verdict then                                   -- a badge on the shoulder of the move
+                    local bx, by, br = math.floor(cx + r * 0.85), math.floor(cy - r * 0.62), math.floor(r * 0.48)
+                    bb:paintCircle(bx, by, br, Kit.BLACK)
+                    bb:paintCircle(bx, by, br - 3, Kit.WHITE)
+                    Kit.text_centered(bb, bx, by, verdict.symbol, math.floor(br * 1.3), Kit.BLACK, true)
+                end
+                local name = n.node:get("N", "")
+                if name ~= "" then                                -- the branch's name, under its first move
+                    if #name > 12 then name = name:sub(1, 11):gsub("[\128-\255]+$", "") .. "\226\128\166" end
+                    Kit.text_centered(bb, cx, cy + r + math.floor(r * 0.34), name, math.floor(r * 0.55), Kit.BLACK, true)
+                end
             end
         end
     end
     -- footer
     local fy = y + self.sh - Kit.dp(56)
-    self._buttons = Kit.button_row(bb, x + Kit.dp(8), fy + Kit.dp(6), self.sw - Kit.dp(16), Kit.dp(44), {
-        { "left", "◂" }, { "right", "▸" }, { "up", "▴" }, { "down", "▾" }, { "close", "Close", "primary" },
-    }, Kit.dp(6))
+    local buttons = { { "left", "◂" }, { "right", "▸" }, { "up", "▴" }, { "down", "▾" }, { "close", "Close", "primary" } }
+    if self.main_button then table.insert(buttons, 5, { "main", "Main line" }) end
+    self._buttons = Kit.button_row(bb, x + Kit.dp(8), fy + Kit.dp(6), self.sw - Kit.dp(16), Kit.dp(44), buttons, Kit.dp(6))
 end
 
 function TreeView:refresh() UIManager:setDirty(self, "ui") end
@@ -146,7 +159,10 @@ function TreeView:onTap(_, ges)
         elseif b.id == "right" then self:pan(step_c, 0)
         elseif b.id == "up" then self:pan(0, -step_r)
         elseif b.id == "down" then self:pan(0, step_r)
-        else self:close() end
+        else
+            if b.id == "main" then self.model:to_main_line() end
+            self:close()
+        end
         return true
     end
     local i = self:node_at_screen(p.x, p.y)

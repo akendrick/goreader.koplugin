@@ -13,11 +13,12 @@
             save_new  = function(name, sgf_text) -> true, path | nil, err end,
             show_tree = function(model, on_done) end,
             confirm_leave = function(on_choice) end,       -- "keep" | "discard" | "save"
+            return_button = bool,                          -- a "Return to game" button at the start of the button row
         }
 --]]
 
 local SGF              = require("goreader.core.sgf")
-local ReviewModel      = require("goreader.ui.review_model")
+local ReviewModel      = require("goreader.ui.gamemodel")
 local ReviewController = require("goreader.ui.review_controller")
 
 local Controller = setmetatable({}, { __index = ReviewController })
@@ -36,6 +37,7 @@ function Controller.new(opts)
         edit_note = opts.edit_note or function() end, ask_name = opts.ask_name or function() end,
         save_new = opts.save_new, show_tree = opts.show_tree or function() end,
         confirm_leave = opts.confirm_leave or function(cb) cb("discard") end,
+        return_button = opts.return_button,
         show_numbers = false, number_span = 10, message = nil,
         created = {}, saved_created = 0, on_change = function() end,
         close = function() end,                       -- set by the screen
@@ -84,6 +86,18 @@ function Controller:state()
         st.status = "Play out (not sent)  ·  " .. to .. " to play"
     end
     local can_undo = self.created[m.game.current] == true
+    if self.return_button then
+        -- two rows; the way out is first, where the thumb is
+        st.bottom = { kind = "buttons", rows = {
+            { { id = "return", label = "Return to game", style = "primary" },
+              { id = "prev", label = "<", enabled = s.can_prev }, { id = "next", label = ">", enabled = s.can_next },
+              { id = "ahead10", label = "+10", enabled = s.can_next },
+              { id = "pass", label = "Pass" }, { id = "undo", label = "Undo", enabled = can_undo } },
+            { { id = "tree", label = "Tree" }, { id = "note", label = "Note" },
+              { id = "save", label = "Save", style = self:unsaved() and "primary" or nil } },
+        } }
+        return st
+    end
     st.bottom = { kind = "buttons", rows = { {
         { id = "prev", label = "<", enabled = s.can_prev }, { id = "next", label = ">", enabled = s.can_next },
         { id = "ahead10", label = "+10", enabled = s.can_next },
@@ -126,6 +140,9 @@ function Controller:button(id)
         end)
     elseif id == "save" then
         self:save()
+    elseif id == "return" then
+        -- back to the game and the position the play-out started from (asks first when variations would be lost)
+        if self:back() then self.close() end
     end
 end
 
