@@ -128,6 +128,7 @@ function Controller:state()
     local main = m:on_main_line()
     local choices = self:choices()
     local board = { size = s.size, board = rows, last = s.last, marks = s.marks, candidates = choices }
+    board.tried = s.off_game                              -- stones of a variation are grey (this screen is the Elipsa's)
 
     local child = self:_next()
     local ahead

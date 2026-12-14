@@ -71,6 +71,10 @@ function Controller:state()
     end
     local board = { size = s.size, board = rows, last = s.last, marks = s.marks,
                     candidates = s.candidates, variations = s.variations }
+    if require("goreader.app.device_profile").current().layout == "large" then      -- variations in grey
+        board.tried = s.off_game
+        for _, v in ipairs(board.variations or {}) do v.grey = v.off end
+    end
     if self.show_numbers then board.numbers = self:_numbers(s.size) end
 
     -- status line: what the engine thought, and how the move just played rated

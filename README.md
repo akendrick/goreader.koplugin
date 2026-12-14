@@ -1,6 +1,6 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.3-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.4-beta.**
 
 Mainly a Go playing and recording app, with online play on OGS and an interactive Go book reader.
 Written and tested on a Kobo Forma; other KOReader devices may work but are untested.
@@ -22,6 +22,9 @@ A home screen of tiles (open it from KOReader's main menu, first entry: **GORead
   added, analysed games first, game date, name, most moves), a compact list, and swipes to turn pages. **Receive games** takes
   games sent from a phone with the LocalSend plugin (its mark is in the header when that plugin is installed).
 * **Go books**: interactive diagrams in Go books (see below), shown as a grid of covers.
+* **Try moves** (Dragon Go Server on the Kobo Elipsa 2E): play out as many lines as you like before choosing your move.
+  One button goes back to your move; the lines are lettered and shown as a tree, with their stones on the board in grey so they cannot be
+  mistaken for the game's. With **Settings > Auto-save variations** they are kept in the game's SGF.
 * **Settings**: Wi-Fi networks, screen refresh, button pause, keep awake, quick messages, optional features.
 
 Optional features, off until switched on in **Settings > Optional features**:

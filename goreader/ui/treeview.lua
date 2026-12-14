@@ -84,13 +84,14 @@ function TreeView:paintTo(bb, x, y)
     local cur = L.index[self.model.game.current]
     -- links first, so the circles sit on top
     local lw = math.max(2, Kit.dp(2))
+    local link = require("goreader.app.device_profile").current().layout == "large" and Kit.BLACK or Kit.GRAY
     for _, l in ipairs(self.links) do
         local x1, y1 = cell_xy(self, l[1], l[2])
         local x2, y2 = cell_xy(self, l[3], l[4])
         if x1 == x2 then
-            Kit.fill(bb, x + math.min(x1, x2) - lw / 2, y + math.min(y1, y2), lw, math.abs(y2 - y1) + 1, Kit.GRAY)
+            Kit.fill(bb, x + math.min(x1, x2) - lw / 2, y + math.min(y1, y2), lw, math.abs(y2 - y1) + 1, link)
         else
-            Kit.fill(bb, x + math.min(x1, x2), y + math.min(y1, y2) - lw / 2, math.abs(x2 - x1) + 1, lw, Kit.GRAY)
+            Kit.fill(bb, x + math.min(x1, x2), y + math.min(y1, y2) - lw / 2, math.abs(x2 - x1) + 1, lw, link)
         end
     end
     local r = math.floor(g.cell * 0.36)

@@ -11,6 +11,8 @@ goreader/
     sgf.lua        parse / write / tree; turn detection incl. handicap and PL
     rules.lua      legality, ko / superko, captures, undo, handicap, scoring
     game.lua       a game in progress: rules + SGF kept in step, save / load
+    tryout.lua     trying moves from a game: lettered lines, back to the start, marks
+    sgflines.lua   tried lines inside a game's SGF: keep them, strip them, read them back
     session.lua    play-vs-computer controller (turns, pass, resign, undo, scoring)
     problems.lua   Go problems from SGF; right/wrong, hint, solution
     joseki.lua     joseki dictionary navigation in any corner, sandbox
@@ -59,9 +61,21 @@ from the beginning, or the last 20 or 10 moves, with Pause/Play, Back, Next and 
 Saved games to play out variations later. In a Dragon Go Server game, **Chat** shows earlier comments and sends a
 message with your next move or as a private message; **+** on the DGS list shows open games to join.
 
+**Try moves** (Kobo Elipsa 2E; DGS): choose a point, then **PLAY OUT**. That move becomes line **A**. **MY MOVE** goes back to
+the position you are deciding from, and your next first move is line **B**, and so on. The tree under the board shows every line;
+tap a move to go there. **! ?** marks a move; **CHOOSE A** takes that line's first move back to the game, where it still has to be
+confirmed (nothing is sent from Try moves). **More** holds pass, note, line name, save as SGF and delete all. Stones that are not
+part of the game are **grey** on the board, here and when you step into a variation in Saved games (the tree itself is black and white). The lines last until the game moves on,
+or for good with **Auto-save variations** (below). The Forma keeps its earlier play-out board.
+
 Settings (second-level tiles; values in `GOReader/settings.json`):
 
 * **Wi-Fi** opens the network list.
+* **Auto-save variations** (`tryout.autosave`, off by default; the Elipsa): every line tried in Try moves is written into the
+  game's own file in Saved games (`dgs-<opponent>-<id>.sgf`, one file a game). New lines are added to it, new downloads of the
+  game keep them, deleted lines stay deleted, and after a restart their letters are back on the board. A tried move that is then
+  really played becomes the game's move. In the file a tried move carries the private SGF property `GRP` (its line's letter:
+  `GRL`); other programs show it as an ordinary variation.
 * **ZenOS widget** (`zen.hidden`; only with ZenOS installed): which home tiles GOReader's widget on ZenOS's Home shows.
 * **Saved games** choices are in the View pop-up on that page: order (`library.sort`), games a page (`library.per_page`, 1 to
   30) and rows in the list (`library.list_per_page`, 12 to 30), on the Elipsa.

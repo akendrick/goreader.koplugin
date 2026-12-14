@@ -639,6 +639,8 @@ function GOReader:_tree()
             { text = "Optional features", icon = "switch", what = "optional features", run = function(up) up(); Env.set_features() end },
             { text = "Keep awake", icon = "sun", what = "keep awake", run = function(up) up(); Env.set_keep_awake() end },
             { text = "Connection test", icon = "check", what = "ogs test", run = function(up) apps.ogs:connection_test(up) end },
+            { text = "Auto-save variations", icon = "document", what = "auto-save variations", large_only = true,
+              run = function(up) up(); Env.set_autosave_lines() end },
         } },
     }
 end

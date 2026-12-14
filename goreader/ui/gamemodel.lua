@@ -107,8 +107,8 @@ function Model:line()
     local path = {}
     local n = self.game.current
     while n do table.insert(path, 1, n); n = n.parent end
-    n = self.game.current.children[1]
-    while n do path[#path + 1] = n; n = n.children[1] end
+    n = SGF.line_child(self.game.current)
+    while n do path[#path + 1] = n; n = SGF.line_child(n) end
     return path
 end
 
@@ -302,6 +302,7 @@ function Model:variations()
         local color, coord = child:move()
         local c = coord and SGF.sgf_to_coord(coord, size)
         out[#out + 1] = {
+            off = i > 1 or child.props[Model.PLAYED] ~= nil or SGF.in_variation(self.game.current),   -- not the game's own move
             index = i, label = LETTERS:sub(i, i), color = color,
             col = c and c.col, row = c and c.row, pass = (color ~= nil and c == nil),
             main = (i == 1), name = child:get("N", ""),
@@ -340,6 +341,22 @@ local function player(game, color)
     return { name = name, rank = rank, color = color }
 end
 
+--[[ The points (keys "col,row") whose stone was put there by a move that is not part of the game: a variation,
+     the engine's or the reader's own. `board` as built for the current position. ]]
+function Model:off_game(board)
+    local size = self.game.board_size
+    local path, n = {}, self.game.current
+    while n do table.insert(path, 1, n); n = n.parent end
+    local out, off = {}, false
+    for _, node in ipairs(path) do
+        if node.props[Model.PLAYED] or (node.parent and node.parent.children[1] ~= node) then off = true end
+        local _, coord = node:move()
+        local c = coord and SGF.sgf_to_coord(coord, size)
+        if off and c and board[c.row] and board[c.row][c.col] then out[c.col .. "," .. c.row] = true end
+    end
+    return out
+end
+
 --[[ Snapshot for the screen. Cheap enough to call after every navigation. ]]
 function Model:state()
     local g = self.game
@@ -363,7 +380,7 @@ function Model:state()
 
     local sib, sibs = self:sibling_position()
     return {
-        size = size, board = board, captures = { B = cap_b, W = cap_w },
+        size = size, board = board, captures = { B = cap_b, W = cap_w }, off_game = self:off_game(board),
         move_number = node:move_number(), total = self:total(),
         main_line = self:on_main_line(),
         to_move = g:current_color(), last = last,

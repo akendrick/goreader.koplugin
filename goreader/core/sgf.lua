@@ -493,8 +493,24 @@ function Game:go_forward(n)
     end
 end
 
+-- Is `node` off the game itself: inside a variation, or a move the reader tried (GRP)?
+function SGF.in_variation(node)
+    while node.parent do
+        if node.props["GRP"] or node.parent.children[1] ~= node then return true end
+        node = node.parent
+    end
+    return false
+end
+
+-- The move that follows `node` along its line, or nil: from the game itself a tried move is not followed
+function SGF.line_child(node)
+    local child = node.children[1]
+    if child and child.props["GRP"] and not SGF.in_variation(node) then return nil end
+    return child
+end
+
 function Game:go_to_end()
-    while self:go_next() do end
+    while SGF.line_child(self.current) do self.current = SGF.line_child(self.current) end
 end
 
 function Game:go_to_node(target)

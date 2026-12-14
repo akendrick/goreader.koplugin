@@ -46,7 +46,7 @@ end
 function Library.read_header(text)
     local head = text:sub(1, 4096)
     local moves = 0
-    for _ in text:gmatch(";[BW]%[") do moves = moves + 1 end
+    for _ in require("goreader.core.sgflines").strip(text):gmatch(";[BW]%[") do moves = moves + 1 end
     local size = tonumber((prop(head, "SZ") or "19"):match("^%d+")) or 19
     return {
         black = prop(head, "PB") or "", white = prop(head, "PW") or "",

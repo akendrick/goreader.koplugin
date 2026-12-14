@@ -13,6 +13,7 @@
 
 local json    = require("goreader.services.json")
 local SGF     = require("goreader.core.sgf")
+local Lines   = require("goreader.core.sgflines")
 local Storage = require("goreader.services.storage")
 
 local Store = {}
@@ -47,10 +48,33 @@ end
 
 local function looks_like_sgf(text) return type(text) == "string" and text:match("^%s*%(%s*;") ~= nil end
 
--- The saved text of a game whatever its move, or nil
-function Store:read_local(opponent, gid)
+-- The file as it is, tried lines and all, or nil
+function Store:_raw(opponent, gid)
     local text = self.storage:read(self:path(opponent, gid))
     if looks_like_sgf(text) then return text end
+end
+
+-- The saved game whatever its move, without the tried lines (they are not part of the game), or nil
+function Store:read_local(opponent, gid)
+    local text = self:_raw(opponent, gid)
+    return text and Lines.strip(text) or nil
+end
+
+--[[ Write a game's file without losing the lines already in it. `skip`: see core/sgflines.lua keep(). ]]
+function Store:write_keeping_lines(opponent, gid, text, skip)
+    if not looks_like_sgf(text) then return nil, "not_sgf" end
+    local ok, err = self.storage:ensure()
+    if not ok then return nil, err end
+    local old = self:_raw(opponent, gid)
+    local path = self:path(opponent, gid)
+    local wok, werr = self.storage:write(path, old and Lines.keep(text, old, skip) or text)
+    if not wok then return nil, werr end
+    return path
+end
+
+-- The lines saved for the position at the end of `path` (nodes from the root): see Lines.branches
+function Store:lines(opponent, gid, path)
+    return Lines.branches(self:_raw(opponent, gid), path)
 end
 
 --[[ The saved game if it is at this move id, else nil. Returns text, path. ]]
@@ -95,13 +119,14 @@ end
 function Store:record(gid, move_id, opponent, text)
     if not looks_like_sgf(text) then return nil, "not_sgf" end
     local path = self:path(opponent, gid)
-    local old = self:read_local(opponent, gid)
-    local out = old and Store.merge_notes(old, text) or text
+    local old = self:_raw(opponent, gid)
+    local out = text
+    if old then out = Lines.keep(Store.merge_notes(Lines.strip(old), text), old) end
     local ok, err = self.storage:write(path, out)
     if not ok then return nil, err end
     self:_load()[tostring(gid)] = { move_id = tostring(move_id), file = Store.file_name(opponent, gid) }
     self:_save()
-    return out, path
+    return Lines.strip(out), path
 end
 
 function Store:forget_all() self.index = {}; self:_save() end

@@ -79,6 +79,16 @@ local function stone(bb, cx, cy, r, colour, ink, thick)
     end
 end
 
+-- A stone of a variation (see Kit.TRIED_*)
+local function tried_stone(bb, cx, cy, r, colour, thick)
+    if colour == "B" then
+        disc(bb, cx, cy, r, Kit.TRIED_DARK)
+    else
+        disc(bb, cx, cy, r, Kit.TRIED_LINE)
+        disc(bb, cx, cy, r - (thick or math.max(2, math.floor(r * 0.12))), Kit.TRIED_LIGHT)
+    end
+end
+
 local function mark(bb, cx, cy, r, kind, on_black, color)
     local m = math.floor(r * 0.55)
     local c = color or (on_black and Kit.WHITE or Kit.BLACK)
@@ -195,8 +205,10 @@ function BoardView.paint(bb, x, y, lay, state, opts)
             if c then
                 local sx, sy = BoardView.px(lay, col, row)
                 local dead = state.dead and state.dead[col .. "," .. row]
+                local tried = state.tried and state.tried[col .. "," .. row]
                 local drawn = false
-                if opts.sprites and not dead and col > 1 and col < size and row > 1 and row < size
+                if tried then tried_stone(bb, x + sx, y + sy, r, c, thick); drawn = true end
+                if not drawn and opts.sprites and not dead and col > 1 and col < size and row > 1 and row < size
                    and (not territory_here or not territory_here[col .. "," .. row]) then
                     local sp = stone_sprite(bb, lay, c, ink, board_bg, thick)
                     if sp then
@@ -243,6 +255,9 @@ function BoardView.paint(bb, x, y, lay, state, opts)
         local ring_w = math.max(4, math.floor(r * 0.16))
         local fill = last.color == "B" and Kit.BLACK or Kit.WHITE
         local line = last.color == "B" and Kit.WHITE or Kit.BLACK
+        if state.tried and state.tried[last.col .. "," .. last.row] then
+            fill = last.color == "B" and Kit.TRIED_DARK or Kit.TRIED_LIGHT
+        end
         disc(bb, x + sx, y + sy, ring_r, line)
         disc(bb, x + sx, y + sy, ring_r - ring_w, fill)
     end
@@ -262,6 +277,11 @@ function BoardView.paint(bb, x, y, lay, state, opts)
     -- engine candidates and variation choices: a lettered disc
     local function letter(c, played)
         local sx, sy = BoardView.px(lay, c.col, c.row)
+        if c.grey and c.color then                          -- a variation to step into: a grey stone with its letter
+            tried_stone(bb, x + sx, y + sy, r, c.color)
+            Kit.text_centered(bb, x + sx, y + sy, c.label or "?", math.floor(r * 1.15), c.color == "B" and Kit.WHITE or Kit.BLACK, true)
+            return
+        end
         disc(bb, x + sx, y + sy, r, Kit.BLACK)
         disc(bb, x + sx, y + sy, r - 3, played and Kit.LIGHT or Kit.WHITE)
         Kit.text_centered(bb, x + sx, y + sy, c.label or "?", math.floor(r * 1.15), Kit.BLACK, true)

@@ -23,6 +23,10 @@ Kit.MID   = Blitbuffer.Color8(0xAA)
 Kit.LIGHT = Blitbuffer.Color8(0xDD)
 Kit.PALE  = Blitbuffer.Color8(0xF0)
 Kit.FADE  = Blitbuffer.Color8(0xCC)
+-- a stone that is NOT part of the game (a variation, a move being tried): grey, so it cannot be mistaken for a real one
+Kit.TRIED_DARK  = Blitbuffer.Color8(0x44)       -- "Black": a dark grey stone
+Kit.TRIED_LIGHT = Blitbuffer.Color8(0xEE)       -- "White": very light grey ...
+Kit.TRIED_LINE  = Blitbuffer.Color8(0x44)       -- ... with a dark grey line round it
 Kit.ZEBRA = Blitbuffer.Color8(0xF5)           -- the light bands of a striped list: very light, so boards stand out on it
 -- While a move is being confirmed the board is only SLIGHTLY dimmed: ink at 80% black
 Kit.FADE_INK = Blitbuffer.Color8(0x33)

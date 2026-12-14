@@ -38,6 +38,7 @@ function Controller.new(opts)
         schedule = opts.schedule or function(fn) fn() end, notify = opts.notify or function() end,
         play_out = opts.play_out,          -- function(controller): opens the play-out board
         go_next = opts.go_next, cross_lines = opts.cross_lines,
+        tried = opts.tried,                -- function(game) -> points already tried, to letter on the board
         resign = opts.resign,              -- function({gid, move_id}) -> true | nil, why: resign the game on the server
         choose = opts.choose,              -- function(title, { {id, label}, ... }, cb(id)): a few choices on screen
         after = opts.after,                -- function(seconds, fn): run fn later (the replay of the last moves steps on by itself)
@@ -58,6 +59,11 @@ function Controller:state()
     local g = self.game
     if not g:staged() then self.phase = nil end
     local board, s = g:board_state(self.phase == "confirm" and "confirm" or "options", self.cross_lines)
+    -- lines tried in the play-out: their first moves stay lettered on the board while it is still your move
+    if self.tried and not g:staged() and g:can_move() then
+        local points = self.tried(g)
+        if points and #points > 0 then board.variations = points end
+    end
     local st = {
         title = (g.opponent and (g.opponent .. "  ·  ") or "") .. s.size .. "x" .. s.size,
         counter = s.move_number .. " / " .. s.total,
