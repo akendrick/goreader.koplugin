@@ -1,8 +1,7 @@
 # GOReader: developer notes
 
-UI-independent core of GOReader. Plain Lua (5.1 / LuaJIT compatible), no
-KOReader dependencies, so everything here runs and is tested on a desktop.
-The KOReader UI (screens, widgets) is a separate layer still to be written.
+The plugin: a UI-independent core (`core/`, `engine/`, `services/`: plain Lua, 5.1 / LuaJIT compatible, tested on a desktop)
+and the KOReader screens (`ui/`, `app/`, `book/`). `main.lua` is the entry point; `icons/` holds the pictures used outside it.
 
 ## Layout
 
@@ -32,6 +31,10 @@ goreader/
     dgs.lua        Dragon Go Server client (HTTP transport injected)
     websocket.lua  RFC 6455 client in pure Lua (socket injected)
     ogs.lua        OGS realtime protocol (frames, ids, ping, per-game events)
+    paths.lua      where files are: /mnt/onboard on a Kobo, else KOReader's home folder
+  ui/              screens: game screen, grids, tiles, icon strips, diagram view, ZenOS widget
+  app/             one module per part of the menu (DGS, OGS, saved games, notes, ...), and zen.lua (ZenOS)
+  book/            Go books: finding, preparing, covers
 ```
 
 Outside the plugin: `server/` (KataGo broker, Python), `tools/` (engine
@@ -46,6 +49,11 @@ GOReader opens from KOReader's main menu (first entry) and shows a 4x4 grid of t
 (SGF editor, vs Player, vs Computer), OGS (Play, Watch, Chat), Dragon Go Server, Saved games,
 Go books, Joseki and Settings. Every exit goes up one level.
 
+On a Kobo Elipsa 2E a larger layout is used (`app/device_profile.lua`): icon strips, Settings, Wi-Fi and LocalSend ("Receive
+games") in the home header, Go Notes, up to 30 saved games a page, and in a Dragon Go Server game a bottom row of start, back,
+replay the last 5, pass or resign, chat, forward and latest. With ZenOS installed there is a widget for its Home page
+(**Settings > ZenOS widget** chooses what is on it).
+
 In an OGS game, **Replay** (watchers and finished games; **More** while playing) steps through the moves
 from the beginning, or the last 20 or 10 moves, with Pause/Play, Back, Next and Live; **Save** writes the game to
 Saved games to play out variations later. In a Dragon Go Server game, **Chat** shows earlier comments and sends a
@@ -54,6 +62,9 @@ message with your next move or as a private message; **+** on the DGS list shows
 Settings (second-level tiles; values in `GOReader/settings.json`):
 
 * **Wi-Fi** opens the network list.
+* **ZenOS widget** (`zen.hidden`; only with ZenOS installed): which home tiles GOReader's widget on ZenOS's Home shows.
+* **Saved games** choices are in the View pop-up on that page: order (`library.sort`), games a page (`library.per_page`, 1 to
+  30) and rows in the list (`library.list_per_page`, 12 to 30), on the Elipsa.
 * **Screen refresh** (`view.ogs_refresh_every`, 0-100, default 10): OGS games refresh only what
   changed on a move, with a full flashing refresh every N moves (1 = every move, 0 = never).
 * **Button pause** (`view.ogs_button_pause`, off or 0.5-5 s, default 1): in a live OGS game the

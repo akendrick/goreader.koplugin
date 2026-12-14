@@ -65,6 +65,7 @@ Settings.SCHEMA = {
     ["features.dgs"]     = { default = false, check = is_bool },
     ["features.joseki"]  = { default = false, check = is_bool },
     ["ogs.muted"]        = { default = {},       check = name_list },
+    ["zen.hidden"]       = { default = {},       check = name_list },   -- home tiles left off GOReader's ZenOS widget, by name
     ["ogs.quick_replies"] = { default = QM.DEFAULTS, check = QM.valid_list },
     ["remote.url"]       = { default = "",       check = function(v) return type(v) == "string" and #v <= 200 and (v == "" or v:match("^https://")) ~= nil end },
 }

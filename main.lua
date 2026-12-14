@@ -34,6 +34,7 @@ function GOReader:init()
     if not mok then logger.warn("GOReader: moving files failed: " .. tostring(mwhy)) end
     require("goreader.ui.boardview").show_coordinates = function() return Env.coordinates_on() end
     self:_set_topbar_hooks()
+    self:_register_zen()                                      -- ZenOS's Home, when ZenOS is already up (else onZenOSReady)
     if self.ui.menu then self.ui.menu:registerToMainMenu(self) end
     local ok, Dispatcher = pcall(require, "dispatcher")
     if ok then                                  -- a gesture/shortcut action: "Open GOReader books"
@@ -625,6 +626,10 @@ function GOReader:_tree()
         -- shelved for now (the code is kept): set shelved = false to bring the tile back
         { text = "Go problems", icon = "puzzle", what = "problems", shelved = true, run = function(up) apps.problems:open(up) end },
         { text = "Settings", icon = "gear", header = true, children = {
+            -- only with ZenOS installed: what GOReader's widget on its Home shows
+            { text = "ZenOS widget", icon = "gear", what = "zenos widget",
+              only_if = function() return require("goreader.app.zen").register_hook() ~= nil end,
+              run = function(up) up(); self:choose_zen_items() end },
             { text = "Wi-Fi", icon = "wifi", what = "wi-fi", run = function(up) up(); Env.show_wifi_networks() end },
             { text = "Screen refresh", icon = "refresh", what = "screen refresh", run = function(up) up(); Env.set_refresh_every() end },
             { text = "Board coordinates", icon = "coordinates", what = "board coordinates", run = function(up) up(); Env.set_coordinates() end },
@@ -781,6 +786,68 @@ function GOReader:showHome()
 end
 
 function GOReader:onOpenGOReader() self:showHome(); return true end
+
+-- ZenOS (zenos.koplugin), if installed: GOReader as a widget on its Home page (goreader/app/zen.lua)
+function GOReader:_register_zen()
+    pcall(function() require("goreader.app.zen").register(self) end)
+end
+function GOReader:onZenOSReady() self:_register_zen() end          -- ZenOS loads after GOReader: it says when it is ready
+function GOReader:onZenUIReady() self:_register_zen() end
+
+-- What the widget can show: what the home screen has as tiles (not the icons of its header, nor Settings)
+function GOReader:_zen_candidates()
+    local out = {}
+    for _, n in ipairs(self:_tree()) do
+        if GOReader._offered(n) and not n.header and not n.header_only then out[#out + 1] = n end
+    end
+    return out
+end
+
+-- The names the reader has left off the widget (Settings > ZenOS widget); everything else shows, also what comes later
+function GOReader:_zen_hidden()
+    local hidden = {}
+    for _, name in ipairs(Env.settings():get("zen.hidden") or {}) do hidden[name] = true end
+    return hidden
+end
+
+-- The widget's row. Leaving what is opened from here goes back to ZenOS, so there is nothing to go "up" to.
+function GOReader:zen_items()
+    local items = {}
+    local function back() end
+    local hidden = self:_zen_hidden()
+    for _, node in ipairs(self:_zen_candidates()) do
+        if not hidden[node.text] then
+            items[#items + 1] = { label = node.text, icon = node.icon, run = function()
+                if node.children then self:showTiles(node.children, node.text, nil)
+                else Env.safe(node.what, function() node.run(back) end) end
+            end }
+        end
+    end
+    return items
+end
+
+-- Settings > ZenOS widget: a tick for each thing on the widget; a tap turns it off or on, and the widget follows
+function GOReader:choose_zen_items(done)
+    done = done or function() end
+    local hidden = self:_zen_hidden()
+    local choices = {}
+    for _, n in ipairs(self:_zen_candidates()) do
+        choices[#choices + 1] = { n.text, (hidden[n.text] and "      " or "\226\156\147  ") .. n.text }
+    end
+    choices[#choices + 1] = { "__done", "Done" }
+    Env.choice_dialog("Show on GOReader's ZenOS widget", choices, function(name)
+        if not name or name == "__done" then return done() end
+        hidden[name] = (not hidden[name]) or nil
+        local list = {}
+        for n in pairs(hidden) do list[#list + 1] = n end
+        table.sort(list)
+        local s = Env.settings()
+        s:set("zen.hidden", list)
+        s:save()
+        self:_register_zen()                                -- ZenOS draws the widget again
+        self:choose_zen_items(done)
+    end, done)
+end
 
 -- What the icon strip along the top of a page does for Home and for Go to…
 function GOReader:_set_topbar_hooks()

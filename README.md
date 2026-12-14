@@ -1,6 +1,6 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.2-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.3-beta.**
 
 Mainly a Go playing and recording app, with online play on OGS and an interactive Go book reader.
 Written and tested on a Kobo Forma; other KOReader devices may work but are untested.
@@ -26,6 +26,13 @@ A home screen of tiles (open it from KOReader's main menu, first entry: **GORead
 
 Optional features, off until switched on in **Settings > Optional features**:
 **Dragon Go Server** (your games, play with a confirm step) and the **Joseki dictionary** (experimental beta).
+
+## ZenOS
+
+With [ZenOS](https://github.com/xZenLabs/zen-os) installed, GOReader offers a **GOReader** widget for ZenOS's Home page: turn
+it on under **Zen Settings > Home > Widgets**. It shows GOReader's home tiles in a row; a tap opens one and leaving it comes
+back to ZenOS. Choose what is on it under GOReader's **Settings > ZenOS widget** (shown when ZenOS is installed). GOReader also puts two icons (a Go board, a book with stones) in KOReader's `icons` folder for ZenOS's navbar
+and launcher buttons.
 
 ## Go books
 
