@@ -38,6 +38,9 @@ function Controller.new(opts)
         schedule = opts.schedule or function(fn) fn() end, notify = opts.notify or function() end,
         play_out = opts.play_out,          -- function(controller): opens the play-out board
         go_next = opts.go_next, cross_lines = opts.cross_lines,
+        resign = opts.resign,              -- function({gid, move_id}) -> true | nil, why: resign the game on the server
+        choose = opts.choose,              -- function(title, { {id, label}, ... }, cb(id)): a few choices on screen
+        after = opts.after,                -- function(seconds, fn): run fn later (the replay of the last moves steps on by itself)
         chat = opts.chat,                  -- function(): the message window (a Chat button is shown when given)
         pending_message = opts.pending_message,   -- function() -> text waiting to go with the next move, or nil
         phase = nil,                       -- nil | "options" (CANCEL / PLAY OUT / SUBMIT) | "confirm"
@@ -64,7 +67,7 @@ function Controller:state()
         board = board, status = g:status_line(),
         comment = (g:staged() and "") or ((s.comment ~= "" and s.comment) or s.analysis_note or ""),
         busy = self.busy, back_button = self.cross_lines,         -- the Elipsa's DGS screens: a Back button at the bottom
-        timeline = { total = s.total, current = s.move_number },  -- the dots under the board (the Elipsa)
+        strip = "dgs",                                            -- the Elipsa's row of icons for this game (GameScreen.with_strip)
     }
     -- the last messages of the game, for screens with room to show them under the board (the Elipsa's)
     local chat = g:chat_lines(6)
@@ -96,7 +99,11 @@ function Controller:state()
             { id = "first", label = "|<", enabled = s.can_prev }, { id = "prev", label = "<", enabled = s.can_prev },
             { id = "next", label = ">", enabled = s.can_next }, { id = "last", label = ">|", enabled = s.can_next },
         }
-        if g:can_move() then row[#row + 1] = { id = "pass", label = "Pass" } end
+        if self.cross_lines then row[#row + 1] = { id = "replay5", label = "Replay 5", enabled = s.move_number > 0 } end     -- the Elipsa's
+        if self.cross_lines then
+            -- the Elipsa's flag: Pass or Resign, a choice (resigning is possible on the opponent's turn too)
+            row[#row + 1] = { id = "flag", label = "Pass or resign", enabled = not g:finished() }
+        elseif g:can_move() then row[#row + 1] = { id = "pass", label = "Pass" } end
         if self.chat then row[#row + 1] = { id = "chat", label = "Chat" } end
         row[#row + 1] = { id = "reload", label = "Refresh" }
         st.bottom = { kind = "buttons", rows = { row } }
@@ -175,11 +182,108 @@ end
 -- A tap on the dots under the board
 function Controller:goto_move(n) self.game.message = nil; self.game.model:goto_move(n) end
 
+-- Replay the last 5 moves: back 5 moves from where the game is shown, then forward a move at a time (every
+-- REPLAY_SECONDS, drawn once per move) to where it was. Any other button stops it where it is.
+Controller.REPLAY_SECONDS = 1.5
+Controller.REPLAY_MOVES = 5
+
+function Controller:start_replay()
+    local g = self.game
+    local m = g.model
+    local at = self.replay and self.replay.to or m:state().move_number         -- pressed again: from the start again
+    if at == 0 then g.message = "There are no moves to replay yet."; return end
+    local from = math.max(0, at - Controller.REPLAY_MOVES)
+    self.replay_id = (self.replay_id or 0) + 1
+    self.replay = { to = at, id = self.replay_id }
+    m:goto_move(from)
+    g.message = string.format("Replay: move %d of %d", from, at)
+    self:_schedule_replay()
+end
+
+function Controller:_schedule_replay()
+    if not self.after then return end
+    local id = self.replay_id
+    self.after(Controller.REPLAY_SECONDS, function() self:replay_step(id) end)
+end
+
+-- One move on; the last one ends the replay at the move it began from. `id` ties a step to the replay that asked for it.
+function Controller:replay_step(id)
+    local r = self.replay
+    if not r or (id and r.id ~= id) then return end
+    local g = self.game
+    local m = g.model
+    m:next()
+    local cur = m:state().move_number
+    if cur >= r.to then
+        self.replay = nil
+        g.message = "Replay finished."
+    else
+        g.message = string.format("Replay: move %d of %d", cur, r.to)
+        self:_schedule_replay()
+    end
+    changed(self)
+end
+
+-- The flag: Pass (when it is your move) or Resign, then a second question before a game is given up
+function Controller:ask_flag()
+    local g = self.game
+    if g:finished() then g.message = "This game is over."; return end
+    if not self.choose then g.message = "Choosing is not available here."; return end
+    local choices = {}
+    if g:can_move() then choices[#choices + 1] = { "pass", "Pass" } end
+    choices[#choices + 1] = { "resign", "Resign the game…" }
+    choices[#choices + 1] = { "cancel", "Cancel" }
+    self.choose("Pass or resign", choices, function(c)
+        if c == "pass" then self:button("pass"); changed(self)
+        elseif c == "resign" then self:ask_resign() end
+    end)
+end
+
+function Controller:ask_resign()
+    local g = self.game
+    self.choose("Resign the game" .. (g.opponent and (" against " .. g.opponent) or "") .. "?\nThis ends the game and cannot be undone.", {
+        { "yes", "Yes, resign" }, { "no", "No, keep playing" } }, function(c)
+        if c == "yes" then self:_start_resign() end
+    end)
+end
+
+function Controller:_start_resign()
+    local g = self.game
+    if not self.resign then g.message = "Resigning is not available."; return changed(self) end
+    if g:staged() then g:cancel(); self.phase = nil end
+    self.busy = true
+    g.message = "Resigning…"
+    changed(self)
+    self.schedule(function() self:_do_resign() end)
+end
+
+function Controller:_do_resign()
+    local g = self.game
+    local ok, err = self.resign{ gid = g.gid, move_id = g.move_id }
+    if not ok then
+        g.message = "Not resigned: " .. tostring(err)
+        self.busy = false
+        return changed(self)
+    end
+    -- the game as the server has it now: it is over
+    local fresh = self.refresh and self.refresh()
+    local ng = fresh and fresh.sgf and DGSGame.new{ sgf = fresh.sgf, my_color = fresh.my_color or g.my_color, gid = g.gid,
+                                                    move_id = fresh.move_id or g.move_id, opponent = g.opponent }
+    if ng then self.game = ng; g = ng end
+    g.message = "You resigned. The game is over."
+    g.resigned = true
+    self.busy = false
+    changed(self)
+end
+
 function Controller:button(id)
     local g = self.game
     if self.busy then return end
     local m = g.model
-    if id == "first" then m:first(); g.message = nil
+    if id ~= "replay5" and self.replay then self.replay = nil end        -- anything else pressed: the replay stops here
+    if id == "replay5" then self:start_replay()
+    elseif id == "flag" then self:ask_flag()
+    elseif id == "first" then m:first(); g.message = nil
     elseif id == "prev" then m:prev(); g.message = nil
     elseif id == "next" then m:next(); g.message = nil
     elseif id == "last" then m:last(); g.message = nil

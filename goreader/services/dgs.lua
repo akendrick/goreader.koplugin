@@ -263,6 +263,18 @@ function DGS:submit_move(gid, move_id, col, row, size, msg)
     return true
 end
 
+--[[ Resign a game (the server's own command: quick_do.php?obj=game&cmd=resign; allowed whoever's turn it is). `move_id`
+     guards against a stale screen. ]]
+function DGS:resign_game(gid, move_id, msg)
+    if not self:is_logged_in() then return nil, "not_logged_in" end
+    if not gid or not move_id then return nil, "missing_args" end
+    local url = string.format("/quick_do.php?obj=game&cmd=resign&gid=%s&move_id=%s", DGS.escape(gid), DGS.escape(move_id))
+    if type(msg) == "string" and not msg:match("^%s*$") then url = url .. "&msg=" .. DGS.escape(msg) end
+    local data, err = self:get_json(url)
+    if not data then return nil, err end
+    return true
+end
+
 -- ---------------------------------------------------------------------------
 -- The waiting room: open games anyone may join
 -- ---------------------------------------------------------------------------

@@ -68,6 +68,21 @@ GLYPHS.chat = function(g)                          -- two speech bubbles, each w
 end
 GLYPHS.back10 = function(g) g.line(32, 26, 10, 50); g.line(10, 50, 32, 74); g.text(66, 51, "10", 40) end
 GLYPHS.ahead10 = function(g) g.text(34, 51, "10", 40); g.line(68, 26, 90, 50); g.line(90, 50, 68, 74) end
+GLYPHS.replay5 = function(g)                       -- a circular arrow turning back, with a 5 in it: replay the last 5 moves
+    local cx, cy, r = 50, 54, 38
+    local function at(deg) local a = math.rad(deg); return cx + r * math.sin(a), cy - r * math.cos(a) end
+    local px, py
+    for deg = 300, 36, -8 do                       -- from the upper left, round the bottom, up to the upper right
+        local x, y = at(deg)
+        if px then g.line(px, py, x, y) end
+        px, py = x, y
+    end
+    local ex, ey = at(30)                          -- the head, where the arc ends, pointing on (back) towards the upper left
+    local dx, dy = -math.cos(math.rad(30)), -math.sin(math.rad(30))
+    local nx, ny = -dy, dx
+    g.tri(ex + dx * 19, ey + dy * 19, ex + nx * 16, ey + ny * 16, ex - nx * 16, ey - ny * 16)
+    g.text(50, 56, "5", 54)
+end
 GLYPHS.more = function(g) for _, cx in ipairs({ 20, 50, 80 }) do g.disc(cx, 50, 8) end end
 GLYPHS.numbers = function(g)                       -- stones numbered 1 and 2 on the lines of a board
     g.line(6, 32, 94, 32, 4); g.line(6, 68, 94, 68, 4); g.line(32, 6, 32, 94, 4); g.line(68, 6, 68, 94, 4)
@@ -336,7 +351,7 @@ end
 
 -- Buttons that are drawn as icons, not words, on the Elipsa (by the button's id)
 Topbar.ROW_ICON = { first = "first", last = "last", prev = "chevron_left", next = "chevron_right", back10 = "back10",
-                    ahead10 = "ahead10", pass = "flag", chat = "chat", reload = "refresh", more = "more", __more = "more",
+                    ahead10 = "ahead10", replay5 = "replay5", pass = "flag", flag = "flag", chat = "chat", reload = "refresh", more = "more", __more = "more",
                     numbers = "numbers", prev_error = "err_prev", next_error = "err_next", play = "play" }
 
 -- A row of buttons on the Elipsa: the ones with a picture are bare icons (no box), the rest are the usual boxes. Each

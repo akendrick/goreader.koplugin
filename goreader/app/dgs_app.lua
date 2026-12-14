@@ -459,6 +459,12 @@ function App:open_game(client, row, back)
                 return ok, err
             end,
             chat = function() self:chat(client, row, true) end,
+            resign = function(p)
+                local ok, err = retrying(client, function() return client:resign_game(p.gid, p.move_id) end)
+                if ok then row.my_turn = false end
+                return ok, err
+            end,
+            choose = function(title, choices, cb) Env.choice_dialog(title, choices, cb) end,
             cross_lines = large(),
             go_next = large() and function()
                 local nxt = self:next_waiting(gid)
@@ -479,6 +485,7 @@ function App:open_game(client, row, back)
                 return { sgf = new_sgf, move_id = move_id, my_color = row.my_color }
             end,
             schedule = function(fn) UIManager:scheduleIn(0.15, function() Env.safe("dragon go server", fn) end) end,
+            after = function(seconds, fn) UIManager:scheduleIn(seconds, function() Env.safe("replay", fn) end) end,
             play_out = function(c) Env.safe("play out", function() self:play_out(c, row) end) end,
         }
         ctl.on_change = function() if screen and not screen.closed then screen:update() end end

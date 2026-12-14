@@ -170,6 +170,19 @@ function GameScreen.with_strip(st)
     local have = {}
     for _, btn in ipairs(first) do have[btn.id] = btn end
     if not (have.first and have.prev and have.next and have.last) then return out end      -- not a game with steps: keep its row
+    if st.strip == "dgs" then
+        -- Dragon Go Server: start, back one move, replay the last 5, the flag (pass), chat, forward one, latest (no Refresh)
+        local row = {}
+        local function add(btn) if btn then row[#row + 1] = btn end end
+        add(have.first); add(have.prev); add(have.replay5)
+        add(have.flag or have.pass or { id = "flag", label = "Pass or resign", enabled = false })
+        add(have.chat); add(have.next); add(have.last)
+        local rows = { row }
+        for i = 2, #b.rows do rows[#rows + 1] = b.rows[i] end
+        out.bottom = { kind = "buttons", rows = rows }
+        out.more = {}
+        return out
+    end
     local row, more, taken = {}, {}, {}
     local can_back, can_fwd = have.prev.enabled ~= false, have.next.enabled ~= false
     local function put(id)
