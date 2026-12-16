@@ -273,6 +273,158 @@ function Icons.gear_bulb(bb, x, y, size)
     end
 end
 
+-- The marks of a saved game (Elipsa): one small picture for each kind, drawn on a white edge so they read over a board. Like the
+-- bulb, they are not tile pictures, so they are not among NAMES.
+--   "ai-review"  the light bulb full of cog wheels        "played"     a thought bubble (lines played out in the game)
+--   "commented"  two speech bubbles                        "pro"        a master sitting behind his board
+--   anything else (a tag of the reader's own)              a label with a hole for a string
+local function mark_tools(bb, x, y, size)
+    local function p(v) return math.floor(v * size / 100 + 0.5) end
+    local t = {}
+    function t.disc(cx, cy, r, c) bb:paintCircle(x + p(cx), y + p(cy), math.max(1, p(r)), c) end
+    function t.rect(x1, y1, x2, y2, c) bb:paintRect(x + p(x1), y + p(y1), math.max(1, p(x2) - p(x1)), math.max(1, p(y2) - p(y1)), c) end
+    function t.rrect(x1, y1, x2, y2, r, c)                           -- a rectangle with round corners
+        t.rect(x1 + r, y1, x2 - r, y2, c); t.rect(x1, y1 + r, x2, y2 - r, c)
+        t.disc(x1 + r, y1 + r, r, c); t.disc(x2 - r, y1 + r, r, c); t.disc(x1 + r, y2 - r, r, c); t.disc(x2 - r, y2 - r, r, c)
+    end
+    function t.tri(ax, ay, bx, by, cx, cy, c)                         -- a small filled triangle, row by row
+        local top, bottom = math.min(ay, by, cy), math.max(ay, by, cy)
+        for row = top, bottom, 1 do
+            local xs = {}
+            for _, e in ipairs({ { ax, ay, bx, by }, { bx, by, cx, cy }, { cx, cy, ax, ay } }) do
+                local y1, y2 = e[2], e[4]
+                if (row >= math.min(y1, y2)) and (row <= math.max(y1, y2)) and y1 ~= y2 then
+                    xs[#xs + 1] = e[1] + (row - y1) * (e[3] - e[1]) / (y2 - y1)
+                end
+            end
+            if #xs >= 2 then t.rect(math.min(xs[1], xs[2]), row, math.max(xs[1], xs[2]) + 0.5, row + 1.2, c) end
+        end
+    end
+    return t
+end
+
+function Icons.thought_bubble(bb, x, y, size)
+    local t = mark_tools(bb, x, y, size)
+    local puffs = { { 26, 52, 17 }, { 44, 36, 20 }, { 68, 38, 19 }, { 80, 56, 15 }, { 56, 62, 19 }, { 34, 66, 14 } }
+    for _, c in ipairs(puffs) do t.disc(c[1], c[2], c[3] + 4, Kit.WHITE) end                 -- the white edge
+    t.disc(18, 86, 9, Kit.WHITE); t.disc(8, 95, 6, Kit.WHITE)
+    for _, c in ipairs(puffs) do t.disc(c[1], c[2], c[3], Kit.BLACK) end
+    t.disc(18, 86, 6, Kit.BLACK); t.disc(8, 95, 3.5, Kit.BLACK)                              -- the trail of small bubbles
+    for _, c in ipairs(puffs) do t.disc(c[1], c[2], c[3] - 5, Kit.WHITE) end
+    for _, c in ipairs({ { 48, 50, 21 }, { 62, 52, 17 }, { 38, 56, 15 }, { 56, 42, 14 } }) do t.disc(c[1], c[2], c[3], Kit.WHITE) end   -- fills the joins
+    t.disc(18, 86, 3.2, Kit.WHITE); t.disc(8, 95, 1.6, Kit.WHITE)
+end
+
+function Icons.speech_bubbles(bb, x, y, size)
+    local t = mark_tools(bb, x, y, size)
+    -- the back bubble (upper left, outlined, three dots), then the front one (lower right, filled, two lines)
+    t.rrect(2, 6, 64, 54, 14, Kit.WHITE); t.tri(10, 50, 8, 74, 32, 52, Kit.WHITE)
+    t.rrect(34, 36, 98, 84, 14, Kit.WHITE); t.tri(84, 80, 92, 100, 66, 82, Kit.WHITE)
+    t.rrect(6, 10, 60, 50, 11, Kit.BLACK); t.tri(13, 46, 12, 68, 30, 48, Kit.BLACK)
+    t.rrect(11, 15, 55, 45, 7, Kit.WHITE); t.tri(17, 45, 16, 60, 27, 46, Kit.WHITE)
+    for _, cx in ipairs({ 22, 33, 44 }) do t.disc(cx, 30, 3.6, Kit.BLACK) end
+    t.rrect(38, 40, 94, 80, 11, Kit.BLACK); t.tri(80, 76, 88, 94, 66, 78, Kit.BLACK)
+    t.rect(48, 53, 84, 58, Kit.WHITE); t.rect(48, 64, 74, 69, Kit.WHITE)
+end
+
+function Icons.pro_player(bb, x, y, size)
+    local t = mark_tools(bb, x, y, size)
+    local function figure(grow, ink)
+        t.disc(50, 24, 16 + grow, ink)                                                        -- the head
+        t.rrect(16 - grow, 42 - grow, 84 + grow, 72 + grow, 12, ink)                          -- the shoulders in a wide robe
+        t.rect(44 - grow, 36 - grow, 56 + grow, 48, ink)                                      -- the neck
+    end
+    -- the board's top, a trapezoid seen from the front: narrower at the back
+    local function top(grow, c)
+        for row = 56 - grow, 80 + grow, 0.8 do
+            local f = (row - 56) / 24
+            t.rect(21 - 13 * f - grow, row, 79 + 13 * f + grow, row + 1.4, c)
+        end
+    end
+    figure(4, Kit.WHITE); top(4, Kit.WHITE); t.rect(6, 78, 94, 95, Kit.WHITE)
+    figure(0, Kit.BLACK)
+    t.disc(50, 24, 12, Kit.WHITE)                                                             -- a bare head
+    t.disc(45, 23, 1.6, Kit.BLACK); t.disc(55, 23, 1.6, Kit.BLACK); t.rect(46, 30, 54, 31.6, Kit.BLACK)
+    t.rrect(19, 45, 81, 69, 9, Kit.GRAY)                                                      -- the robe
+    top(0, Kit.BLACK); top(-3, Kit.WHITE)
+    for k = 1, 5 do                                                                           -- the lines run to the viewer
+        for row = 59, 77, 1 do
+            local f = (row - 56) / 24
+            local left, right = 21 - 13 * f, 79 + 13 * f
+            t.rect(left + (right - left) * k / 6 - 0.9, row, left + (right - left) * k / 6 + 0.9, row + 1.4, Kit.BLACK)
+        end
+    end
+    for _, gy in ipairs({ 63, 69, 75 }) do t.rect(14, gy, 86, gy + 1.5, Kit.BLACK) end
+    t.rect(8, 80, 92, 88, Kit.BLACK)                                                          -- the thick edge of the board
+    t.rect(16, 88, 26, 95, Kit.BLACK); t.rect(74, 88, 84, 95, Kit.BLACK)                     -- its legs
+end
+
+function Icons.copies(bb, x, y, size)                  -- two sheets one behind the other, each with lines: the same game saved twice
+    local t = mark_tools(bb, x, y, size)
+    t.rect(2, 2, 66, 70, Kit.WHITE); t.rect(30, 30, 98, 98, Kit.WHITE)                     -- the white edge
+    t.rect(6, 6, 62, 66, Kit.BLACK); t.rect(9, 9, 59, 63, Kit.WHITE)                       -- the sheet behind (outlined)
+    t.rect(34, 34, 94, 94, Kit.BLACK); t.rect(37, 37, 91, 91, Kit.GRAY)                    -- the sheet in front (grey)
+    for _, ly in ipairs({ 48, 60, 72 }) do t.rect(44, ly, 84, ly + 5, Kit.WHITE) end
+    t.disc(22, 24, 6, Kit.BLACK); t.disc(40, 24, 6, Kit.WHITE); t.rect(16, 42, 52, 46, Kit.BLACK)
+end
+
+-- A five-pointed star (a favourite book), a ribbon (to read), an open book (a reference book)
+function Icons.star(bb, x, y, size)
+    local t = mark_tools(bb, x, y, size)
+    local function star(R, r, c)
+        local pts = {}
+        for k = 0, 9 do
+            local rad = (k % 2 == 0) and R or r
+            local a = -math.pi / 2 + k * math.pi / 5
+            pts[#pts + 1] = { 50 + rad * math.cos(a), 54 + rad * math.sin(a) }
+        end
+        for k = 1, 10 do
+            local a, b = pts[k], pts[k % 10 + 1]
+            t.tri(50, 54, a[1], a[2], b[1], b[2], c)
+        end
+    end
+    star(50, 24, Kit.WHITE); star(45, 19, Kit.BLACK)
+end
+
+function Icons.ribbon(bb, x, y, size)
+    local t = mark_tools(bb, x, y, size)
+    t.rect(22, 2, 78, 98, Kit.WHITE); t.tri(22, 98, 50, 72, 78, 98, Kit.WHITE)
+    t.rect(28, 6, 72, 94, Kit.BLACK); t.tri(28, 95, 50, 70, 72, 95, Kit.WHITE)
+    t.rect(38, 16, 62, 21, Kit.WHITE); t.rect(38, 28, 62, 33, Kit.WHITE)
+end
+
+function Icons.open_book(bb, x, y, size)
+    local t = mark_tools(bb, x, y, size)
+    t.rect(2, 18, 98, 88, Kit.WHITE)
+    t.rect(6, 22, 94, 84, Kit.BLACK)
+    t.rect(10, 26, 48, 80, Kit.WHITE); t.rect(52, 26, 90, 80, Kit.WHITE)
+    for _, ly in ipairs({ 36, 46, 56, 66 }) do t.rect(15, ly, 43, ly + 3, Kit.BLACK); t.rect(57, ly, 85, ly + 3, Kit.BLACK) end
+end
+
+function Icons.tag_label(bb, x, y, size)
+    local t = mark_tools(bb, x, y, size)
+    local function label(grow, c)
+        t.rrect(30 - grow, 18 - grow, 94 + grow, 82 + grow, 8, c)
+        t.tri(4 - grow, 50, 34 + grow, 12 - grow, 34 + grow, 88 + grow, c)
+    end
+    label(4, Kit.WHITE); label(0, Kit.BLACK)
+    t.disc(26, 50, 6.5, Kit.WHITE)                                                            -- the hole for the string
+    t.rect(46, 38, 82, 43, Kit.WHITE); t.rect(46, 54, 72, 59, Kit.WHITE)
+end
+
+-- The mark for a tag id (ids: "ai-review", "played", "commented", "pro", or a name the reader gave), size x size at (x, y)
+function Icons.tag(bb, id, x, y, size)
+    if id == "ai-review" then return Icons.gear_bulb(bb, x, y, size)
+    elseif id == "played" then return Icons.thought_bubble(bb, x, y, size)
+    elseif id == "commented" then return Icons.speech_bubbles(bb, x, y, size)
+    elseif id == "pro" then return Icons.pro_player(bb, x, y, size)
+    elseif id == "copies" then return Icons.copies(bb, x, y, size)
+    elseif id == "favourite" then return Icons.star(bb, x, y, size)
+    elseif id == "to-read" then return Icons.ribbon(bb, x, y, size)
+    elseif id == "reference" then return Icons.open_book(bb, x, y, size) end
+    return Icons.tag_label(bb, x, y, size)
+end
+
 -- Dragon Go Server: two dragons in a yin-yang, from a bitmap (ui/dragon_icon.lua, made by tools/make_dragon_icon.py)
 local DRAGON_GREYS = { ["0"] = Kit.BLACK, ["1"] = Kit.DARK, ["2"] = Kit.MID, ["3"] = Kit.WHITE }
 PICTURES.dragon = function(d)

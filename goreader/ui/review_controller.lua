@@ -34,6 +34,7 @@ function Controller.new(opts)
         ask_branch_name = opts.ask_branch_name, show_tree = opts.show_tree,
         model = assert(opts.model), title = opts.title,
         edit_note = opts.edit_note or function() end, save = opts.save, chat = opts.chat, back_button = opts.back_button,
+        try_moves = opts.try_moves,
         show_numbers = false, number_span = 10, message = nil,
         on_change = function() end,
     }, Controller)
@@ -71,7 +72,7 @@ function Controller:state()
     end
     local board = { size = s.size, board = rows, last = s.last, marks = s.marks,
                     candidates = s.candidates, variations = s.variations }
-    if require("goreader.app.device_profile").current().layout == "large" then      -- variations in grey
+    if require("goreader.app.device_profile").large() then      -- variations in grey
         board.tried = s.off_game
         for _, v in ipairs(board.variations or {}) do v.grey = v.off end
     end
@@ -113,6 +114,7 @@ function Controller:state()
                                     or { id = "mainline", label = "Main" }
     end
     if self.chat then row[#row + 1] = { id = "chat", label = "Chat" } end
+    if self.try_moves then row[#row + 1] = { id = "tryout", label = "Play out" } end      -- a DGS game waiting for the opponent
     local rows = { row }
     if self.play_out then
         rows[2] = {
@@ -206,6 +208,8 @@ function Controller:button(id)
         self.show_tree(m, function() self.on_change() end)
     elseif id == "chat" then
         if self.chat then self.chat() end
+    elseif id == "tryout" then
+        if self.try_moves then self.try_moves() end
     elseif id == "note" then
         self.edit_note(m.game.current:get("C", ""), function(text)
             if text ~= nil then m:set_comment(text); self.on_change() end

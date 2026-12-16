@@ -103,7 +103,7 @@ function NoteView:_covered()
     return top ~= nil and top ~= self
 end
 
-local function inside(r, x, y) return r and x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h end
+local inside = Kit.inside
 
 --[[ One pen event. Returns true to keep it from being read as a tap or swipe: only for strokes that began in
      the writing area. Elsewhere the pen presses buttons like a finger. ]]

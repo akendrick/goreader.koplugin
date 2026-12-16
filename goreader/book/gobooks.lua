@@ -296,7 +296,6 @@ function Diagram.new(spec)
 end
 
 function Diagram:max() return self.spec.max end
-function Diagram:is_quiz() return self.spec.kind == "quiz" end
 
 function Diagram:set(n)
     n = math.max(0, math.min(self.spec.max, math.floor(n)))
@@ -306,7 +305,6 @@ function Diagram:set(n)
 end
 
 function Diagram:to_start() return self:set(0) end
-function Diagram:to_end() return self:set(self.spec.max) end
 
 -- The book's own buttons wrap around: past the end goes to 0, before 0 to the end
 function Diagram:next()

@@ -141,7 +141,7 @@ end
 function View:paintTo(bb, x, y)
     local st = self.controller:state()
     self.st = st
-    local large = DeviceProfile.current().layout == "large"
+    local large = DeviceProfile.large()
     local L = large and View.layout_large(self.sw, self.sh, Kit.mm, Kit.dp) or View.layout(self.sw, self.sh, Kit.dp)
     self.lay = L
     self.rects = {}

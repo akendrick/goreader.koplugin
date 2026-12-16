@@ -22,7 +22,7 @@ local GOReader = WidgetContainer:extend{
 }
 
 -- The Elipsa's way of reading a Go book (page taps like any other book, popups that close easily)
-local function large_layout() return require("goreader.app.device_profile").current().layout == "large" end
+local function large_layout() return require("goreader.app.device_profile").large() end
 
 function GOReader:init()
     self.side_cache = {}
@@ -496,10 +496,37 @@ function GOReader:_show_book_menu(up)
     end
 end
 
+-- What the press-and-hold window of a Go book works with (the Elipsa): its tags, the title and author the reader gave it, its cover
+function GOReader:_book_ctx()
+    if self._bookctx then return self._bookctx end
+    local storage = Env.storage()
+    local Tags = require("goreader.services.gametags")
+    local lfs = require("libs/libkoreader-lfs")
+    self._bookctx = {
+        tags = Tags.new(storage, { file = "book_tags.json", built_in = Tags.BOOK_BUILT_IN }),
+        meta = require("goreader.services.bookmeta").new(storage),
+        cover = function(b, w, h) return require("goreader.app.covers").get(b.source or b.path, w, h) end,
+        read_info = function(b)
+            local ok, info = pcall(function()
+                return require("goreader.book.bookinfo").read(require("ffi/archiver"), b.prepared and b.path or (b.source or b.path))
+            end)
+            return ok and info or nil
+        end,
+        attributes = function(p) return lfs.attributes(p) end,
+        remove = function(p) return os.remove(p) end,
+        open = function(b) self:openBookEntry(b) end,
+        env = Env,
+    }
+    return self._bookctx
+end
+
 -- The books as covers: the picture, the (shortened) name and the file size underneath
 function GOReader:_show_book_grid(books, up)
     local GridScreen = require("goreader.ui.gridscreen")
     local Covers = require("goreader.app.covers")
+    local BookMenu = require("goreader.app.bookmenu")
+    local large = require("goreader.app.device_profile").large()
+    local ctx = large and self:_book_ctx() or nil
     local items = {}
     local lfs = require("libs/libkoreader-lfs")
     local function reading(b)                    -- KOReader keeps a book's place in a ".sdr" folder beside it
@@ -508,17 +535,27 @@ function GOReader:_show_book_grid(books, up)
     end
     for _, group in ipairs(Booklist.group(books, reading)) do        -- one cover per book; List shows every copy
         local b = group.book
+        local title, author = (b.title:gsub("%.kepub$", "")), nil
+        if ctx then title, author = BookMenu.shown(ctx, b) end          -- the title and author the reader gave it, if any
+        local m = ctx and ctx.meta:get(BookMenu.key(b)) or {}
         items[#items + 1] = {
-            id = b.path, book = b, title = (b.title:gsub("%.kepub$", "")),
-            subtitle = Booklist.size_text(b.size) .. (b.prepared and "" or "  ·  prepares on first open")
+            id = b.path, book = b, group = group, title = title,
+            subtitle = ((m.author and author) and (author .. "  ·  ") or "") .. Booklist.size_text(b.size) .. (b.prepared and "" or "  ·  prepares on first open")
                 .. (#group.copies > 1 and ("  ·  " .. #group.copies .. " copies") or ""),
             image = function(w, h) return Covers.get(b.source or b.path, w, h) end,
+            marks = ctx and BookMenu.marks(ctx, b) or nil,                -- its tags, as pictures on the cover
         }
     end
     local screen
     screen = GridScreen:new{
         title = _("Go books"), items = items, cols = 3, rows = 3, compact = true, page = math.max(1, self.book_page or 1),
         borders = false, title_scale = 0.7, subtitle_scale = 0.5,        -- covers without frames, smaller captions
+        portrait = large and 1.45 or nil,                                -- the Elipsa: upright covers, the title below
+        -- press and hold: the cover, everything about the book, its tags, Edit, Delete (the page stays up behind the window)
+        on_hold = large and function(item)
+            self.book_page = screen.page
+            BookMenu.open(ctx, item.group, function() UIManager:close(screen); self:showBookList(up) end, function() UIManager:close(screen) end)
+        end or nil,
         empty_text = _("No Go books yet. Put one in GOReader/Go books, then press Scan."),
         buttons = { { id = "scan", label = _("Scan") }, { id = "list", label = _("List") } },
         on_select = function(item)
@@ -542,10 +579,26 @@ end
 -- The same books as a plain list (the pictures are skipped)
 function GOReader:_show_book_list(books, up)
     local Menu = require("ui/widget/menu")
+    local BookMenu = require("goreader.app.bookmenu")
+    local large = require("goreader.app.device_profile").large()
+    local ctx = large and self:_book_ctx() or nil
+    local rows = Booklist.menu_items(books)
+    if ctx then                                           -- the title the reader gave a book
+        for _, row in ipairs(rows) do
+            local title = BookMenu.shown(ctx, row.book)
+            row.text = title .. (row.book.prepared and "" or (row.book.source and "  (prepares on first open)" or "  (not prepared)"))
+        end
+    end
     local menu
     menu = Menu:new{
         title = _("Go books"),
-        item_table = Booklist.menu_items(books),
+        item_table = rows,
+        onMenuHold = ctx and function(_, item)
+            if not item.book then return end
+            BookMenu.open(ctx, { book = item.book, copies = { item.book } },
+                function() UIManager:close(menu); self:_show_book_list(self:_saved_books() or books, up) end,
+                function() UIManager:close(menu) end)
+        end or nil,
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -639,8 +692,6 @@ function GOReader:_tree()
             { text = "Optional features", icon = "switch", what = "optional features", run = function(up) up(); Env.set_features() end },
             { text = "Keep awake", icon = "sun", what = "keep awake", run = function(up) up(); Env.set_keep_awake() end },
             { text = "Connection test", icon = "check", what = "ogs test", run = function(up) apps.ogs:connection_test(up) end },
-            { text = "Auto-save variations", icon = "document", what = "auto-save variations", large_only = true,
-              run = function(up) up(); Env.set_autosave_lines() end },
         } },
     }
 end
@@ -856,6 +907,28 @@ function GOReader:_set_topbar_hooks()
     local Topbar = require("goreader.ui.topbar")
     Topbar.hooks.home = function() self:showHome() end
     Topbar.hooks.destinations = function() return self:_destinations() end
+    Topbar.hooks.menu = function() return self:_menu_tiles() end
+end
+
+-- The tiles of the menu at the top right of a page: what the home screen has, with its pictures. Receive games is a switch,
+-- so it is thrown without leaving the page.
+function GOReader:_menu_tiles()
+    local function home() self:showHome() end
+    local function walk(nodes)
+        local out = {}
+        for _, n in ipairs(nodes) do
+            if GOReader._offered(n) and not n.header_only then
+                if n.children then
+                    out[#out + 1] = { label = n.text, icon = n.icon, children = walk(n.children) }
+                else
+                    out[#out + 1] = { label = n.text, icon = n.icon, stay = n.header or nil,
+                                      run = function() Env.safe(n.what, function() n.run(home) end) end }
+                end
+            end
+        end
+        return out
+    end
+    return walk(self:_tree())
 end
 
 -- Every place that can be gone to from any page: Home, then the leaves of the tree (not the settings)

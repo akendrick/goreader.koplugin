@@ -123,15 +123,6 @@ function Controller:open() return self.play:open(self.game_id) end
 -- What the screen shows
 -- ---------------------------------------------------------------------------
 
-local function rows_of(rules, size)
-    local rows = {}
-    for r = 1, size do
-        rows[r] = {}
-        for c = 1, size do rows[r][c] = rules:get(c, r) or false end
-    end
-    return rows
-end
-
 local function chat_text(lines)
     local out = {}
     for _, l in ipairs(lines) do out[#out + 1] = Chat.line_text(l, OGSGame.rank_text(l.rank)) end
@@ -152,7 +143,7 @@ function Controller:state()
     local st = { title = self.title or ("Game " .. self.game_id), busy = false,
                  comment = "", bottom = { kind = "buttons", rows = {} } }
     if not g.loaded then
-        st.board = { size = 19, board = rows_of({ get = function() return nil end }, 19) }
+        st.board = { size = 19, board = require("goreader.core.rules").rows_of({ get = function() return nil end }, 19) }
         st.counter = ""
         st.status = (self.session:is_open() and "Loading game…") or "Connecting…"
         st.bottom.rows = { { { id = "reload", label = "Try again" } } }
@@ -164,7 +155,7 @@ function Controller:state()
     local caps = rules:captures()
     local moves = g.game:position().moves
     local lastm = moves[#moves]
-    st.board = { size = size, board = rows_of(rules, size) }
+    st.board = { size = size, board = require("goreader.core.rules").rows_of(rules, size) }
     if lastm then
         st.board.last = lastm.col and { col = lastm.col, row = lastm.row, color = lastm.color }
                         or { pass = true, color = lastm.color }

@@ -28,13 +28,16 @@ goreader/
   services/
     storage.lua    library outside the plugin folder, atomic writes, import
     settings.lua   validated settings, separate token storage
-    library.lua    list / sort / filter / page saved games (9 per page)
+    library.lua    list / sort / filter / page saved games; the marks and details of a game
+    gametags.lua   the tags of the saved games and Go books (game_tags.json, book_tags.json beside them)
+    bookmeta.lua   the title and author the reader gave a Go book (book_meta.json)
     json.lua       dependency-free JSON
     dgs.lua        Dragon Go Server client (HTTP transport injected)
     websocket.lua  RFC 6455 client in pure Lua (socket injected)
     ogs.lua        OGS realtime protocol (frames, ids, ping, per-game events)
     paths.lua      where files are: /mnt/onboard on a Kobo, else KOReader's home folder
-  ui/              screens: game screen, grids, tiles, icon strips, diagram view, ZenOS widget
+  ui/              screens: game screen, grids, tiles, icon strips, diagram view, game trees (treegestures.lua: pinch and
+                   two-finger drag), ZenOS widget
   app/             one module per part of the menu (DGS, OGS, saved games, notes, ...), and zen.lua (ZenOS)
   book/            Go books: finding, preparing, covers
 ```
@@ -54,31 +57,74 @@ Go books, Joseki and Settings. Every exit goes up one level.
 On a Kobo Elipsa 2E a larger layout is used (`app/device_profile.lua`): icon strips, Settings, Wi-Fi and LocalSend ("Receive
 games") in the home header, Go Notes, up to 30 saved games a page, and in a Dragon Go Server game a bottom row of start, back,
 replay the last 5, pass or resign, chat, forward and latest. With ZenOS installed there is a widget for its Home page
-(**Settings > ZenOS widget** chooses what is on it).
+(**Settings > ZenOS widget** chooses what is on it, and on the Handbook plugin's slim "GOReader + Handbook" strip, if installed).
 
 In an OGS game, **Replay** (watchers and finished games; **More** while playing) steps through the moves
 from the beginning, or the last 20 or 10 moves, with Pause/Play, Back, Next and Live; **Save** writes the game to
 Saved games to play out variations later. In a Dragon Go Server game, **Chat** shows earlier comments and sends a
 message with your next move or as a private message; **+** on the DGS list shows open games to join.
 
-**Try moves** (Kobo Elipsa 2E; DGS): choose a point, then **PLAY OUT**. That move becomes line **A**. **MY MOVE** goes back to
-the position you are deciding from, and your next first move is line **B**, and so on. The tree under the board shows every line;
-tap a move to go there. **! ?** marks a move; **CHOOSE A** takes that line's first move back to the game, where it still has to be
-confirmed (nothing is sent from Try moves). **More** holds pass, note, line name, save as SGF and delete all. Stones that are not
-part of the game are **grey** on the board, here and when you step into a variation in Saved games (the tree itself is black and white). The lines last until the game moves on,
-or for good with **Auto-save variations** (below). The Forma keeps its earlier play-out board.
+**Try moves** (Kobo Elipsa 2E; DGS): choose a point, then **PLAY OUT**. That move becomes line **A**, and your next first move
+is line **B**, and so on. The tree under the board shows every line; tap a move to go there. The tall black bar at the left of the
+tree is the game's own position: every line comes out of it, and a tap on it goes back to it. Two fingers dragging on the tree move
+it about; pinching zooms it (**More > Reset the tree view** puts it back). The bottom row is `<`, `>`, **! ?** (marks a move),
+delete, then the word **CHOOSE:** and a big box for each line tried (A, B, C ...; the line you are in is filled): a tap on a box takes
+that line's first move back to the game, where it still has to be confirmed (nothing is sent from Try moves). **More** holds pass,
+note, line name, save as SGF and delete all. Stones that are not part of the game are **grey** on the board, here and when you step
+into a variation in Saved games (the tree itself is black and white). Every line is saved at once in the game's own file under Saved games
+(see below), added to what is already there. A game that is **waiting for the opponent** has **Play out** on its screen as well: the same
+board for thinking ahead (their move, then your answers; the row says THINKING AHEAD and there is nothing to choose). If the
+opponent then plays a move you tried, your answers to it are there as lines when it is your turn. The Forma keeps its earlier
+play-out board.
 
-Settings (second-level tiles; values in `GOReader/settings.json`):
+**Go books** (Elipsa): the page of books shows upright covers (about 1 to 1.45), the title below each (two lines if it needs them),
+then the author (if you gave one) and the file size, and a picture for each tag the book has (a star = favourite, a ribbon = to read,
+an open book = reference, a label = your own). **Press and hold** on a book (on the page of covers or in the list) opens a window
+over the page with the cover, everything about the file (author, publisher, language, date, ISBN, **the number of interactive
+diagrams**, format, size in MB and bytes, whether GOReader has prepared it, how many copies are saved, file, folder, when it
+changed, a few words of description), boxes for the tags (inverted when chosen; the plus box makes one of your own), and **Open**,
+**Edit...**, **Delete**, **Close**. **Edit** is a second window with the title and author shown for the book (the book file is
+not changed; "What the file says" puts them back). **Delete** asks which copy (or all) and asks again. The tags and the edits are
+kept in `book_tags.json` and `book_meta.json` beside the books, under a name that is the same for a book and its prepared copy.
+
+**The menu icon** (Elipsa, top right of a page) opens the tiles of the home screen, smaller, in a panel under the icon. Play, OGS
+and Settings show their own tiles in the same panel, with a Back tile; a tap outside puts the panel away. Icons, buttons and text
+on the Elipsa are sized by one number, `ui_dpi` in `goreader/app/device_profile.lua`.
+
+**Game trees** (Elipsa): the full-screen variation tree of Saved games, Dragon Go Server and Play has the same size of move as Try
+moves, and the same two-finger drag and pinch. The Forma's tree is as it was.
+
+**Saved games** (Elipsa): each game carries marks along the bottom of its board: the light bulb with cog wheels (an AI review), a
+thought bubble (lines played out in it), two speech bubbles (a **commented game** tag), a figure behind a board (a **pro game**
+tag) and a label (a tag of your own). The page has one row of icons along the bottom. The **funnel** opens the tags in a pop-up just
+above it (a picture and a name each, inverted when chosen): the page shows only the games that have any of the chosen marks, the
+funnel has a frame while a filter is on, **Show all games** clears it and **New tag** makes a tag of your own. The **garbage can**
+lets you delete from the same page: tap the boards to put a check mark on them, then **Delete selected games**; one question lists
+the games before anything is removed, and **Cancel** or Back leaves them all alone. **Press and hold** on a game (in the page of
+boards or in the list) opens a window over the page with the game's board, everything about it (players with ranks, result, date,
+board, komi, moves, marks, file), a box for each tag and **New tag**, and large buttons: **Open**, **Delete**, **Close**.
+The tags are kept in `game_tags.json` beside the games, never in them. The AI review box can be switched off (and on again) also on a
+game an engine has analysed. **Copies:** a game saved more than once (same players, same moves from the start, also when one copy is a
+game still going) gets a **Copies** mark (two sheets) and a **Copies (n)** button in its press-and-hold window. That opens the list
+of copies, with the one to keep marked (the file Dragon Go Server keeps up to date, else the one that knows most): **Merge** brings
+what the others know (comments, an engine's notes, tried lines, variations, tags) into it and deletes them; **Delete the others**
+only deletes; **Choose another one to keep** changes which. Both ask first and cannot be undone. **View > Clean up copies** does it
+for every such game at once. **Sort by > Same game together** and Copies behind the funnel show them side by side. The View pop-up has **Sort by** (recently added, player, AI
+review first, played out first, a tag first, game date, name, most moves) and **Show only** (the same ticks, for the list).
+
+Settings (second-level tiles; values in `.goreader/settings.json`):
 
 * **Wi-Fi** opens the network list.
-* **Auto-save variations** (`tryout.autosave`, off by default; the Elipsa): every line tried in Try moves is written into the
-  game's own file in Saved games (`dgs-<opponent>-<id>.sgf`, one file a game). New lines are added to it, new downloads of the
-  game keep them, deleted lines stay deleted, and after a restart their letters are back on the board. A tried move that is then
-  really played becomes the game's move. In the file a tried move carries the private SGF property `GRP` (its line's letter:
-  `GRL`); other programs show it as an ordinary variation.
+* **Played-out lines are always saved** (there is no switch; it was Settings > Auto-save variations in 0.2.4-beta): every line tried in
+  Try moves, also while a game is waiting for the opponent, is written into the game's own file in Saved games
+  (`dgs-<opponent>-<id>.sgf`, one file a game). New lines are added to it, new downloads of the game keep them, deleted lines stay
+  deleted, and after a restart their letters are back on the board. A tried move that is then really played becomes the game's move.
+  In the file a tried move carries the private SGF property `GRP` (its line's letter: `GRL`); other programs show it as an
+  ordinary variation.
 * **ZenOS widget** (`zen.hidden`; only with ZenOS installed): which home tiles GOReader's widget on ZenOS's Home shows.
-* **Saved games** choices are in the View pop-up on that page: order (`library.sort`), games a page (`library.per_page`, 1 to
-  30) and rows in the list (`library.list_per_page`, 12 to 30), on the Elipsa.
+* **Saved games** choices are in the View pop-up on that page: order (`library.sort`: added, player, analysed, played, date, name,
+  moves, or `tag:<name>`), what to show (a mark, until you choose all games), games a page (`library.per_page`, 1 to 30) and rows
+  in the list (`library.list_per_page`, 12 to 30), on the Elipsa.
 * **Screen refresh** (`view.ogs_refresh_every`, 0-100, default 10): OGS games refresh only what
   changed on a move, with a full flashing refresh every N moves (1 = every move, 0 = never).
 * **Button pause** (`view.ogs_button_pause`, off or 0.5-5 s, default 1): in a live OGS game the
@@ -94,7 +140,7 @@ Settings (second-level tiles; values in `GOReader/settings.json`):
 
 Files live in a hidden folder, `/mnt/onboard/.goreader` (not listed by KOReader or the Kobo): `games/` (saved games,
 including Dragon Go Server games as `dgs-<opponent>-<id>.sgf`), `books/` (prepared Go books), `joseki/kjd.sgf`,
-`problems/`, `bin/gnugo`, `settings.json`, `dgs-index.json`, `booklist.json`, `bookcache.json`. The saved passwords are
+`problems/`, `bin/gnugo`, `settings.json`, `game_tags.json`, `dgs-index.json`, `booklist.json`, `bookcache.json`. The saved passwords are
 in KOReader's settings folder (`goreader_secrets.json`). Games to import are dropped in the visible
 `/mnt/onboard/GOReader/import` folder. An older `/mnt/onboard/GOReader` folder is moved into the hidden one at start-up.
 

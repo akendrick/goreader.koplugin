@@ -21,12 +21,14 @@ local Find       = require("goreader.ui.find_controller")
 local GameScreen = require("goreader.ui.gamescreen")
 local OGSGame    = require("goreader.core.ogsgame")
 
+local AppBase = require("goreader.app.appbase")
+
 local App = {}
 App.__index = App
 
 function App.new(opts) return setmetatable({ home = opts and opts.home, session = nil, auth = nil }, App) end
 
-function App:go_home() if self.home then self.home() end end
+App.go_home = AppBase.go_home
 
 -- What "Find a game" offers: { label, size, speed }
 App.MATCHES = {

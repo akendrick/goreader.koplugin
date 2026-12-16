@@ -222,10 +222,17 @@ function Kit.button_row(bb, x, y, w, h, items, gap)
     return rects
 end
 
+-- Is the point inside the rectangle { x, y, w, h }? (a missing rectangle: no)
+function Kit.inside(r, px, py)
+    return r ~= nil and r ~= false and px >= r.x and px < r.x + r.w and py >= r.y and py < r.y + r.h
+end
+
 function Kit.hit(rects, px, py)
     for _, r in ipairs(rects or {}) do
-        if px >= r.x and px < r.x + r.w and py >= r.y and py < r.y + r.h then return r end
+        if Kit.inside(r, px, py) then return r end
     end
 end
+
+function Kit.clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 
 return Kit

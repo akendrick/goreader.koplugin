@@ -85,7 +85,7 @@ end
 -- Button rows: list of { id, label } for the diagram kind
 function DiagramView.buttons_for(kind)
     if kind == "replay" then
-        if require("goreader.app.device_profile").current().layout == "large" then
+        if require("goreader.app.device_profile").large() then
             -- the Elipsa, left to right: back to the start, back one move, (Note), close, play, and Next move at the
             -- right-hand end, where the thumb rests when the reader is held in both hands
             return { { "start", "|<" }, { "prev", "<" }, { "close", "✕" }, { "play", "▶" }, { "next", ">" } }
@@ -125,7 +125,7 @@ function DiagramView:init()
     self.playing = false
     self._buttons = DiagramView.buttons_for(spec.kind)
     if self.on_note then       -- the Elipsa: between Back and Cancel; the Forma, as before, before the last button
-        local large = spec.kind == "replay" and require("goreader.app.device_profile").current().layout == "large"
+        local large = spec.kind == "replay" and require("goreader.app.device_profile").large()
         table.insert(self._buttons, large and 3 or #self._buttons, { "note", "Note" })
     end
 end

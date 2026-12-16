@@ -38,22 +38,13 @@ function Controller:autosave()
     else self.save_error = tostring(path) end
 end
 
-local function rows_of(rules, size)
-    local rows = {}
-    for r = 1, size do
-        rows[r] = {}
-        for c = 1, size do rows[r][c] = rules:get(c, r) or false end
-    end
-    return rows
-end
-
 function Controller:state()
     local lg = self.live
     local rules = lg:board()
     local caps = rules:captures()
     local moves = lg.game:position().moves
     local lastm = moves[#moves]
-    local board = { size = lg.size, board = rows_of(rules, lg.size) }
+    local board = { size = lg.size, board = require("goreader.core.rules").rows_of(rules, lg.size) }
     if lastm and lg.state == "playing" then
         board.last = lastm.col and { col = lastm.col, row = lastm.row, color = lastm.color } or { pass = true, color = lastm.color }
     end

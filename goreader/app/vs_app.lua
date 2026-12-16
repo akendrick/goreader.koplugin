@@ -16,6 +16,8 @@ local GameScreen = require("goreader.ui.gamescreen")
 local Setup      = require("goreader.ui.vs_setup_controller")
 local VsController = require("goreader.ui.vs_controller")
 
+local AppBase = require("goreader.app.appbase")
+
 local App = {}
 App.__index = App
 
@@ -23,14 +25,9 @@ App.GNUGO = Env.ROOT .. "/bin/gnugo"
 
 function App.new(opts) return setmetatable({ home = opts and opts.home }, App) end
 
-function App:go_home() if self.home then self.home() end end
+App.go_home = AppBase.go_home
 
-function App:storage()
-    if not self._storage then
-        self._storage = Env.storage()
-    end
-    return self._storage
-end
+App.storage = AppBase.storage
 
 function App:saver()
     return function(name, sgf, path)

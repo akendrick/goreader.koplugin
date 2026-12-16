@@ -30,6 +30,12 @@ local function int_between(a, b)
 end
 
 local function is_bool(v) return type(v) == "boolean" end
+-- the order of the saved games: one of the named orders, or "tag:<name>" (the games with that tag first)
+local function sort_key(v)
+    if type(v) ~= "string" then return false end
+    for _, k in ipairs({ "added", "analysed", "played", "copies", "player", "date", "name", "moves" }) do if v == k then return true end end
+    return #v <= 40 and v:match("^tag:.+") ~= nil
+end
 -- seconds from 0 (off) to 5 in steps of half a second
 local function half_seconds(v) return type(v) == "number" and v >= 0 and v <= 5 and v * 2 == math.floor(v * 2) end
 local function short_string(v) return type(v) == "string" and #v <= 64 end
@@ -53,7 +59,7 @@ Settings.SCHEMA = {
     ["dgs.per_page"]     = { default = 6,        check = enum(1, 2, 4, 6, 9) },   -- games per page on the Elipsa's game grid
     ["library.per_page"] = { default = 6,        check = enum(1, 2, 4, 6, 9, 12, 16, 20, 25, 30) },   -- the same for the saved games, up to 6 across and 5 down
     ["library.list_per_page"] = { default = 20,  check = int_between(8, 40) },    -- rows on a page of the saved games' list (Elipsa)
-    ["library.sort"]     = { default = "added",  check = enum("added", "analysed", "date", "name", "moves") },   -- the order of the saved games (newest added first)
+    ["library.sort"]     = { default = "added",  check = sort_key },   -- the order of the saved games (newest added first)
     ["ogs.user"]         = { default = "",       check = short_string },
     ["ogs.chat"]         = { default = true,     check = is_bool },
     ["view.ogs_refresh_every"] = { default = 10, check = int_between(0, 100) },
@@ -65,7 +71,6 @@ Settings.SCHEMA = {
     ["features.dgs"]     = { default = false, check = is_bool },
     ["features.joseki"]  = { default = false, check = is_bool },
     ["ogs.muted"]        = { default = {},       check = name_list },
-    ["tryout.autosave"]  = { default = false,   check = is_bool },           -- keep every tried line in the game's SGF
     ["zen.hidden"]       = { default = {},       check = name_list },   -- home tiles left off GOReader's ZenOS widget, by name
     ["ogs.quick_replies"] = { default = QM.DEFAULTS, check = QM.valid_list },
     ["remote.url"]       = { default = "",       check = function(v) return type(v) == "string" and #v <= 200 and (v == "" or v:match("^https://")) ~= nil end },

@@ -20,16 +20,18 @@ local Tryout     = require("goreader.core.tryout")
 local Lines      = require("goreader.core.sgflines")
 local DeviceProfile = require("goreader.app.device_profile")
 
+local AppBase = require("goreader.app.appbase")
+
 local App = {}
 App.__index = App
 
 -- The Elipsa's screens get the newer DGS controls (bold crosshair, submit & next game, view per page, ...)
-local function large() return DeviceProfile.current().layout == "large" end
+local function large() return DeviceProfile.large() end
 
 function App.new(opts) return setmetatable({ client = nil, home = opts and opts.home, pending_msgs = {} }, App) end
 
 -- Leaving anything returns to the GOReader home window
-function App:go_home() if self.home then self.home() end end
+App.go_home = AppBase.go_home
 
 -- ---------------------------------------------------------------------------
 -- Sign-in
@@ -123,12 +125,7 @@ end
 -- Your games, kept in the Saved Games folder
 -- ---------------------------------------------------------------------------
 
-function App:storage()
-    if not self._storage then
-        self._storage = Env.storage()
-    end
-    return self._storage
-end
+App.storage = AppBase.storage
 
 function App:store()
     if not self._store then self._store = DgsStore.new{ storage = self:storage() } end
@@ -471,7 +468,10 @@ function App:open_game(client, row, back)
             cross_lines = large(),
             go_next = large() and function()
                 local nxt = self:next_waiting(gid)
-                if not nxt then return false end
+                if not nxt then
+                    screen:close()                                     -- the last one: back to the games in progress, as closing the game does
+                    return true
+                end
                 screen.on_close = nil                                  -- leaving for another game, not for the grid
                 screen:close()
                 Env.safe("open game", function() self:open_game(client, nxt, back) end)
@@ -553,9 +553,10 @@ function App:tried_points(game)
     return out
 end
 
--- With auto-save on, bring the lines saved in the game's file for this position into the tree (once)
+-- Every line tried is kept in the game's own file under Saved games (always): bring the lines saved there for this position
+-- into the tree (once)
 function App:load_lines(game)
-    if not Env.autosave_lines() or not game:at_latest() then return end
+    if not game:at_latest() then return end
     local t = self:kept_tryout(game)
     if t and t.seeded then return end
     local saved = self:store():lines(game.opponent, game.gid, Lines.path(game.model.game.current))
@@ -569,9 +570,20 @@ function App:load_lines(game)
     t.seeded = true
 end
 
+--[[ PLAY OUT in a game that is waiting for the opponent (the Elipsa): the same Try moves screen, to think ahead (their move and
+     your answers). The lines go into the game's file like any others (they are always saved), and when the opponent
+     has moved, a line that began with the move they played is still there, as a line to choose from. `on_back` is called when
+     the screen is left. ]]
+function App:think_ahead(row, sgf, on_back)
+    local game, err = DGSGame.new{ sgf = sgf, my_color = row.my_color, gid = row.game.id, move_id = row.game.move_id, opponent = row.opponent }
+    if not game then Env.info("Cannot show this game: " .. tostring(err)); return end
+    Env.safe("saved lines", function() self:load_lines(game) end)
+    self:try_moves({ game = game, on_change = on_back or function() end }, row, row.opponent or "the opponent")
+end
+
 --[[ PLAY OUT on the Elipsa: try moves from the position of the game, as many lines as you like, then choose one (which
      comes back to the game to be confirmed). Nothing is sent from there. ]]
-function App:try_moves(dgs_ctl, row)
+function App:try_moves(dgs_ctl, row, waiting)
     local game = dgs_ctl.game
     local staged = game:staged()
     game:cancel()                                       -- the tree starts from the game as it is, without the stone
@@ -588,20 +600,19 @@ function App:try_moves(dgs_ctl, row)
     end
     dgs_ctl.phase = nil                                 -- the game goes back to waiting; the move is in the tree
     local storage = Env.storage()
-    local autosave
-    if Env.autosave_lines() then
-        tryout.seeded = true
-        local depth = #Lines.path(tryout.start) - 1
-        autosave = function(text) return self:store():write_keeping_lines(game.opponent, game.gid, text, depth) end
-    end
+    tryout.seeded = true
+    local depth = #Lines.path(tryout.start) - 1
+    -- every change to the lines goes into the game's file under Saved games, added to what is there (never a second copy)
+    local autosave = function(text) return self:store():write_keeping_lines(game.opponent, game.gid, text, depth) end
     local screen = require("goreader.ui.tryoutscreen"):new{
         tryout = tryout, title = "Try moves  \194\183  " .. (row.opponent or "game"), autosave = autosave,
-        on_choose = function(move)
+        waiting = waiting,                              -- a game waiting for the opponent: think ahead, nothing to choose
+        on_choose = (not waiting) and function(move)
             local ok
             if move.pass then ok = game:stage_pass() else ok = game:stage(move.col, move.row) end
             if ok then dgs_ctl.phase = "confirm" end
             dgs_ctl.on_change()
-        end,
+        end or nil,
         on_close = function() dgs_ctl.on_change() end,
         edit_note = function(initial, cb) Env.text_dialog("Note for this move", initial, "Save note", cb, true) end,
         ask_name = function(default, cb) Env.text_dialog("Name", default, "Save", cb, false) end,
@@ -622,28 +633,22 @@ function App:open_replay(row, sgf, back, client)
     if not game then Env.info("This game could not be read."); return back() end
     local model = ReviewModel.new{ game = game }
     model:go_to_start_position()                  -- latest move, or move 40 for a finished game
+    local screen
     local ctl = ReviewController.new{
         model = model, title = row.opponent .. "  ·  replay", back_button = large(),
         chat = client and function() self:chat(client, row, false) end or nil,
         edit_note = function(initial, cb)
-            local InputDialog = require("ui/widget/inputdialog")
-            local dlg
-            dlg = InputDialog:new{
-                title = "Note for move " .. model:state().move_number, input = initial or "",
-                input_type = "text", allow_newline = true,
-                buttons = {{
-                    { text = "Cancel", callback = function() UIManager:close(dlg); cb(nil) end },
-                    { text = "Save note", callback = function() local t = dlg:getInputText() or ""; UIManager:close(dlg); cb(t) end },
-                }},
-            }
-            UIManager:show(dlg); dlg:onShowKeyboard()
+            Env.text_dialog("Note for move " .. model:state().move_number, initial, "Save note", cb, true)
         end,
+        -- a game waiting for the opponent: PLAY OUT to think ahead (the Elipsa)
+        try_moves = (large() and row.game and row.game.id and not row.my_turn) and function()
+            self:think_ahead(row, sgf, function() if screen and not screen.closed then screen:update() end end)
+        end or nil,
         -- notes added to a replayed DGS game are kept in the saved-games library
         save = function(text)
             return self:store():write_keeping_lines(row.opponent, row.game.id, text)
         end,
     }
-    local screen
     ctl.on_change = function() if screen then screen:update() end end
     screen = GameScreen:new{ controller = ctl, on_close = function() back() end }
     UIManager:show(screen)

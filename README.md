@@ -1,6 +1,6 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.4-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.5-beta.**
 
 Mainly a Go playing and recording app, with online play on OGS and an interactive Go book reader.
 Written and tested on a Kobo Forma; other KOReader devices may work but are untested.
@@ -17,14 +17,15 @@ A home screen of tiles (open it from KOReader's main menu, first entry: **GORead
   * **Play**: sign in, see your games, find a game (quick match), play with a CONFIRM MOVE step, pass, resign, undo, count, one-tap chat messages.
   * **Watch**: browse and watch live games (19x19 first), with chat.
   * **Chat**: read a chat room.
-* **Saved games**: thumbnails of your games (about move 40, players and result), with a review screen: variations, comments, your own notes.
+* **Saved games**: thumbnails of your games (about move 40, players and result), with a review screen: variations, comments, your own notes. On the Elipsa each game shows marks (AI review, lines played out, commented game, pro game, your own tags); press and hold for the details and the tags; filter by tag from the funnel icon; tick several games and delete them together; sort by player, AI review, played out or a tag.
   On the Kobo Elipsa 2E: up to 30 games a page (six across, five down), the players' names over each board with the final score under it, sorting (recently
   added, analysed games first, game date, name, most moves), a compact list, and swipes to turn pages. **Receive games** takes
   games sent from a phone with the LocalSend plugin (its mark is in the header when that plugin is installed).
 * **Go books**: interactive diagrams in Go books (see below), shown as a grid of covers.
 * **Try moves** (Dragon Go Server on the Kobo Elipsa 2E): play out as many lines as you like before choosing your move.
-  One button goes back to your move; the lines are lettered and shown as a tree, with their stones on the board in grey so they cannot be
-  mistaken for the game's. With **Settings > Auto-save variations** they are kept in the game's SGF.
+  A tall bar goes back to your move. The lines are lettered (A, B, C) and shown as a tree you can zoom (pinch) and move (two
+  fingers); a box for each line chooses it. Their stones on the board are grey so they cannot be mistaken for the game's. A game
+  waiting for the opponent can be played out too, to think ahead. The lines are always saved, in the game's own file under Saved games.
 * **Settings**: Wi-Fi networks, screen refresh, button pause, keep awake, quick messages, optional features.
 
 Optional features, off until switched on in **Settings > Optional features**:

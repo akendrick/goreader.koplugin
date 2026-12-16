@@ -205,6 +205,16 @@ function Rules:setup_stone(color, col, row)
 end
 
 -- Fixed handicap points in GTP order. Returns list of {col,row} or nil, err.
+-- The board as rows of stones, for the screens: rows[r][c] = "B" | "W" | false (`rules` needs a get(col, row))
+function Rules.rows_of(rules, size)
+    local rows = {}
+    for r = 1, size do
+        rows[r] = {}
+        for c = 1, size do rows[r][c] = rules:get(c, r) or false end
+    end
+    return rows
+end
+
 function Rules.handicap_points(size, n)
     if n < 2 then return {} end
     if size < 7 or n > 9 then return nil, "unsupported handicap" end

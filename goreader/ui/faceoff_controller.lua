@@ -32,15 +32,6 @@ function Controller:autosave()
     if ok then self.path = path; self.save_error = nil else self.save_error = tostring(path) end
 end
 
-local function rows_of(rules, size)
-    local rows = {}
-    for r = 1, size do
-        rows[r] = {}
-        for c = 1, size do rows[r][c] = rules:get(c, r) or false end
-    end
-    return rows
-end
-
 local function name_of(side) return side == "B" and "Black" or "White" end
 
 --[[ What one side's strip shows: { text, buttons = { {id,label,style,enabled} }, active } ]]
@@ -78,7 +69,7 @@ function Controller:state()
     local caps = rules:captures()
     local moves = lg.game:position().moves
     local lastm = moves[#moves]
-    local board = { size = lg.size, board = rows_of(rules, lg.size) }
+    local board = { size = lg.size, board = require("goreader.core.rules").rows_of(rules, lg.size) }
     if lastm and lg.state == "playing" then
         board.last = lastm.col and { col = lastm.col, row = lastm.row, color = lastm.color } or { pass = true, color = lastm.color }
     end

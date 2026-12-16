@@ -28,6 +28,9 @@ DeviceProfile.PROFILES = {
         id = "elipsa2e", name = "Kobo Elipsa 2E", layout = "large",
         koreader_model = "Kobo_condor", product_ids = { 389 },
         width = 1404, height = 1872, dpi = 227,
+        -- the density a "millimetre" of GOReader's screens is drawn at. At the panel's 227 the icons and text took up too much of
+        -- the page, at KOReader's usual 120 they were too small: this is the size chosen on the device, between the two.
+        ui_dpi = 170,
         has_keys = false, has_pen = true, is_mtk = true, always_portrait = true,
     },
 }
@@ -65,10 +68,15 @@ function DeviceProfile.detect(info, override)
     -- what the device itself reports wins over the table
     if type(info.width) == "number" then p.width = info.width end
     if type(info.height) == "number" then p.height = info.height end
-    if type(info.dpi) == "number" and info.dpi > 0 then p.dpi = info.dpi end
+    -- The density KOReader reports is the reader's DPI *setting* (the Elipsa 2E on 120 here, its panel being 227), not the panel's. For a
+    -- device in the table the panel's own density is what "a millimetre" is, so that "a button 13 mm tall" is 13 mm; only a device
+    -- that is not listed is taken at what it reports.
+    p.reported_dpi = (type(info.dpi) == "number" and info.dpi > 0) and info.dpi or nil
+    if p.reported_dpi and not p.known then p.dpi = p.reported_dpi end
     if info.has_keys ~= nil then p.has_keys = info.has_keys and true or false end
     if info.is_mtk ~= nil then p.is_mtk = info.is_mtk and true or false end
-    p.px_per_mm = p.dpi and (p.dpi / 25.4) or nil
+    local draw_dpi = p.ui_dpi or p.dpi
+    p.px_per_mm = draw_dpi and (draw_dpi / 25.4) or nil
     p.layout_forced = false
     if LAYOUTS[override] and override ~= p.layout then p.layout = override; p.layout_forced = true end
     return p
@@ -135,6 +143,9 @@ function DeviceProfile.current(override)
 end
 
 function DeviceProfile.reset() cached = nil end
+
+-- Is this the Elipsa's large layout? (the Forma's screens are frozen and are everywhere the "else")
+function DeviceProfile.large() return DeviceProfile.current().layout == "large" end
 
 function DeviceProfile.describe(p)
     return string.format("%s (%s): %s layout%s, %sx%s @ %s dpi, %s, %s%s", p.name, p.id, p.layout,

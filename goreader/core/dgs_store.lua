@@ -129,6 +129,4 @@ function Store:record(gid, move_id, opponent, text)
     return Lines.strip(out), path
 end
 
-function Store:forget_all() self.index = {}; self:_save() end
-
 return Store

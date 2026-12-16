@@ -209,7 +209,7 @@ end
 -- The controller's state, in the form this reader's layout draws
 function GameScreen:_state()
     local st = self.controller:state()
-    if DeviceProfile.current().layout == "large" then
+    if DeviceProfile.large() then
         st = GameScreen.with_strip(st)
         st.large_strip = true
     end
@@ -218,7 +218,7 @@ end
 
 -- Which layout this reader uses: the Elipsa's own, or the (frozen) original
 function GameScreen:_make_layout(st)
-    if DeviceProfile.current().layout == "large" then return GameScreen.layout_large(self.sw, self.sh, st, Kit.mm) end
+    if DeviceProfile.large() then return GameScreen.layout_large(self.sw, self.sh, st, Kit.mm) end
     return GameScreen.layout(self.sw, self.sh, st, Kit.dp)
 end
 

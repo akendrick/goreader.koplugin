@@ -23,8 +23,9 @@
                   { id = "list", glyph = "list" } },
     }
 
-    Topbar.hooks = { home = fn(), destinations = fn() -> { {label, run} ... } } are set by main.lua.
-    Topbar.goto_menu(leave) opens the Go-to list; `leave(fn)` closes the page that is showing, then runs fn.
+    Topbar.hooks = { home = fn(), destinations = fn() -> { {label, run} ... }, menu = fn() -> tiles } are set by main.lua.
+    Topbar.goto_menu(leave) opens the menu (the home screen's tiles, small; a list of places without hooks.menu);
+    `leave(fn)` closes the page that is showing, then runs fn.
 --]]
 
 local Kit = require("goreader.ui.kit")
@@ -126,6 +127,9 @@ GLYPHS.trash = function(g)
     g.line(14, 28, 86, 28); g.line(38, 28, 38, 16); g.line(38, 16, 62, 16); g.line(62, 16, 62, 28)
     g.line(24, 28, 30, 88); g.line(30, 88, 70, 88); g.line(70, 88, 76, 28)
     g.line(42, 40, 44, 76); g.line(58, 40, 56, 76)
+end
+GLYPHS.filter = function(g)                        -- a funnel
+    g.tri(8, 16, 92, 16, 50, 62); g.rect(42, 44, 16, 44)
 end
 GLYPHS.scan = function(g)                          -- the four corners of a frame
     for _, c in ipairs({ { 14, 14, 1, 1 }, { 86, 14, -1, 1 }, { 14, 86, 1, -1 }, { 86, 86, -1, -1 } }) do
@@ -342,7 +346,7 @@ function Topbar.paint_bottom(bb, x, y, w, spec)
             local px = label_px()
             Kit.text_centered(bb, sx + slot / 2, y + h / 2 + 1, it.label, px, Kit.BLACK, true)
         else
-            Topbar.icon(bb, it.glyph or it.id, sx, y + 2, slot, h - 2, it.enabled)
+            Topbar.icon(bb, it.glyph or it.id, sx, y + 2, slot, h - 2, it.enabled, nil, it.on)
             rects[#rects + 1] = { id = it.id, x = sx, y = y, w = slot, h = h, enabled = it.enabled ~= false }
         end
     end
@@ -397,8 +401,14 @@ function Topbar.leave(screen, fn, pre)
     if fn then Kit.safe(fn) end
 end
 
--- The Go-to list: Home, then every place GOReader can go. `leave(fn)` closes the page showing and then runs fn.
+-- The menu: the home screen's tiles in a small panel under the icon (ui/menutiles.lua); without them, a list: Home, then every
+-- place GOReader can go. `leave(fn)` closes the page showing and then runs fn.
 function Topbar.goto_menu(leave)
+    local tiles = Topbar.hooks.menu and Topbar.hooks.menu() or {}
+    if #tiles > 0 then
+        require("ui/uimanager"):show(require("goreader.ui.menutiles"):new{ items = tiles, leave = leave })
+        return
+    end
     local list = Topbar.hooks.destinations and Topbar.hooks.destinations() or {}
     local choices = {}
     for i, d in ipairs(list) do choices[#choices + 1] = { i, d.label } end

@@ -79,6 +79,11 @@ function Booklist.title_raw(file_name)
     return (file_name:gsub("%.[eE][pP][uU][bB]$", ""):gsub("%s*%(GOReader%)%s*$", ""):gsub("%.[kK][eE][pP][uU][bB]$", ""))
 end
 
+-- The key a book's tags and the title and author the reader gave it are kept under: the same for a book and its prepared copy
+function Booklist.key(file_name)
+    return (Booklist.title_raw(file_name):lower():gsub("[_]+", " "):gsub("%s+", " "):match("^%s*(.-)%s*$"))
+end
+
 function Booklist.same_book(a, b)
     if a.title ~= b.title or a.title == "" then return false end
     if a.volume and b.volume and a.volume ~= b.volume then return false end

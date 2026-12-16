@@ -17,6 +17,8 @@ local Progress   = require("goreader.core.problem_progress")
 local GameScreen = require("goreader.ui.gamescreen")
 local Controller = require("goreader.ui.problem_controller")
 
+local AppBase = require("goreader.app.appbase")
+
 local App = {}
 App.__index = App
 
@@ -25,7 +27,7 @@ App.PROGRESS_FILE = Env.ROOT .. "/problem-progress.json"
 
 function App.new(opts) return setmetatable({ home = opts and opts.home }, App) end
 
-function App:go_home() if self.home then self.home() end end
+App.go_home = AppBase.go_home
 
 function App:progress()
     if self._progress then return self._progress end

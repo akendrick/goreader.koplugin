@@ -25,6 +25,7 @@
 
 local GTP  = require("goreader.engine.gtp")
 local json = require("goreader.services.json")
+local Cookies = require("goreader.services.cookies")
 
 local DGS = {}
 DGS.__index = DGS
@@ -47,21 +48,6 @@ function DGS.redact(s)
     s = s:gsub("([?&]passwd=)[^&%s]*", "%1REDACTED")
     s = s:gsub("([?&]userid=)[^&%s]*", "%1REDACTED")
     return s
-end
-
--- Attribute names that can appear in Set-Cookie but are not cookies, and
--- whose values (expires=Wed, 09-Jun...) contain commas.
-local COOKIE_ATTRS = {
-    expires = true, path = true, domain = true, ["max-age"] = true,
-    secure = true, httponly = true, samesite = true, version = true,
-}
-
-local function merge_cookies(jar, header)
-    if not header then return end
-    if type(header) == "table" then header = table.concat(header, ", ") end
-    for name, value in header:gmatch("([%w_%-]+)%s*=%s*([^;,]+)") do
-        if not COOKIE_ATTRS[name:lower()] then jar[name] = value end
-    end
 end
 
 local function cookie_header(jar)
@@ -164,7 +150,7 @@ function DGS:get(path)
         self.log("warn", "DGS request failed: " .. DGS.redact(err))
         return nil, "network: " .. DGS.redact(err)
     end
-    if res.headers then merge_cookies(self.jar, res.headers["set-cookie"]) end
+    if res.headers then Cookies.merge(self.jar, res.headers["set-cookie"]) end
     if res.code ~= 200 then
         self.log("warn", "DGS HTTP " .. tostring(res.code) .. " for " .. DGS.redact(path))
         return nil, "http_" .. tostring(res.code)

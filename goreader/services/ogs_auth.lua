@@ -22,24 +22,12 @@
 --]]
 
 local json = require("goreader.services.json")
+local Cookies = require("goreader.services.cookies")
 
 local Auth = {}
 Auth.__index = Auth
 
 Auth.BASE = "https://online-go.com"
-
-local COOKIE_ATTRS = {
-    expires = true, path = true, domain = true, ["max-age"] = true,
-    secure = true, httponly = true, samesite = true, version = true,
-}
-
-local function merge_cookies(jar, header)
-    if not header then return end
-    if type(header) == "table" then header = table.concat(header, ", ") end
-    for name, value in header:gmatch("([%w_%-]+)%s*=%s*([^;,]+)") do
-        if not COOKIE_ATTRS[name:lower()] then jar[name] = value end
-    end
-end
 
 local function cookie_header(jar)
     local parts = {}
@@ -62,7 +50,7 @@ function Auth:request(method, path, body)
     end
     local res, err = self.transport{ url = Auth.BASE .. path, method = method, headers = headers, body = payload }
     if not res then return nil, "unreachable", tostring(err) end
-    merge_cookies(self.jar, res.headers and (res.headers["set-cookie"] or res.headers["Set-Cookie"]))
+    Cookies.merge(self.jar, res.headers and (res.headers["set-cookie"] or res.headers["Set-Cookie"]))
     return res
 end
 

@@ -15,19 +15,16 @@ local Setup      = require("goreader.ui.sgf_setup_controller")
 local Record     = require("goreader.ui.record_controller")
 local Faceoff    = require("goreader.ui.faceoff_controller")
 
+local AppBase = require("goreader.app.appbase")
+
 local App = {}
 App.__index = App
 
 function App.new(opts) return setmetatable({ home = opts and opts.home, mode = "record", size = 19 }, App) end
 
-function App:go_home() if self.home then self.home() end end
+App.go_home = AppBase.go_home
 
-function App:storage()
-    if not self._storage then
-        self._storage = Env.storage()
-    end
-    return self._storage
-end
+App.storage = AppBase.storage
 
 -- save(name, sgf, path) -> true, path | nil, err
 function App:saver()

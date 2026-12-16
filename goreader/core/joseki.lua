@@ -111,7 +111,6 @@ end
 function View:is_root() return self.current == self.dict.root end
 
 function View:set_corner(corner) self.corner = corner end
-function View:toggle_full() self.full = not self.full; return self.full end
 
 -- Stones at the current position, in display coordinates for this corner:
 -- list of { col, row, color }

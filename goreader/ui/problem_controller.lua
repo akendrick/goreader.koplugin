@@ -44,15 +44,6 @@ function Controller:load(index)
     self.hint, self.answer, self.peeked = nil, nil, false
 end
 
-local function rows_of(rules, size)
-    local rows = {}
-    for r = 1, size do
-        rows[r] = {}
-        for c = 1, size do rows[r][c] = rules:get(c, r) or false end
-    end
-    return rows
-end
-
 function Controller:marks()
     local p, out = self:problem(), {}
     local rules = self.attempt:board()
@@ -66,7 +57,7 @@ end
 function Controller:state()
     local p = self:problem()
     local rules = self.attempt:board()
-    local board = { size = p.size, board = rows_of(rules, p.size), last = self.last, marks = self:marks() }
+    local board = { size = p.size, board = require("goreader.core.rules").rows_of(rules, p.size), last = self.last, marks = self:marks() }
     if self.answer then
         board.variations = {}
         for i, m in ipairs(self.answer) do

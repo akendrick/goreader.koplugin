@@ -12,6 +12,8 @@ local Joseki     = require("goreader.core.joseki")
 local GameScreen = require("goreader.ui.gamescreen")
 local Controller = require("goreader.ui.joseki_controller")
 
+local AppBase = require("goreader.app.appbase")
+
 local App = {}
 App.__index = App
 
@@ -19,7 +21,7 @@ App.PATH = Env.ROOT .. "/joseki/kjd.sgf"
 
 function App.new(opts) return setmetatable({ home = opts and opts.home, dict = nil, corner = "ne" }, App) end
 
-function App:go_home() if self.home then self.home() end end
+App.go_home = AppBase.go_home
 
 -- The parsed dictionary (kept for the session); returns dict or nil + reason
 function App:load_dictionary()

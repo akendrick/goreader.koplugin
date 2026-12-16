@@ -34,6 +34,7 @@ local Screen         = require("device").screen
 local Kit            = require("goreader.ui.kit")
 local BoardView      = require("goreader.ui.boardview")
 local Icons          = require("goreader.ui.icons")
+local TagChips       = require("goreader.ui.tagchips")
 local DeviceProfile  = require("goreader.app.device_profile")
 local Topbar         = require("goreader.ui.topbar")
 
@@ -80,11 +81,13 @@ Grid.VIEWS = { [1] = { 1, 1 }, [2] = { 1, 2 }, [4] = { 2, 2 }, [6] = { 2, 3 }, [
                [12] = { 3, 4 }, [16] = { 4, 4 }, [20] = { 5, 4 }, [25] = { 5, 5 }, [30] = { 6, 5 } }
 local CAPTION_MM = { [1] = 14, [2] = 12, [4] = 11 }              -- fewer, bigger cells get bigger captions
 
-function Grid.layout_large(sw, sh, cols, rows, mm)
+-- aspect: the height of a picture for each unit of its width (books: about 1.45, upright), nil for a square board
+function Grid.layout_large(sw, sh, cols, rows, mm, aspect)
     mm = mm or function(n) return math.floor(n * 8.937 + 0.5) end
     local pad = mm(1.2)
     local header_h, footer_h = Topbar.height(mm), Topbar.height(mm)        -- icons along the top; the page icons in a row along the bottom
     local caption_h = mm(CAPTION_MM[cols * rows] or 9.5)
+    if aspect then caption_h = math.max(caption_h, mm(13.5)) end            -- the title may take two lines
     local top = header_h + pad
     local cell_w = math.floor((sw - (cols + 1) * pad) / cols)
     local cell_h = math.floor((sh - header_h - footer_h - (rows + 1) * pad) / rows)
@@ -93,18 +96,25 @@ function Grid.layout_large(sw, sh, cols, rows, mm)
         for c = 0, cols - 1 do
             local x = pad + c * (cell_w + pad)
             local y = top + r * (cell_h + pad)
-            local bw = math.min(cell_w - mm(1.5), cell_h - caption_h - mm(1.5))
-            local by = y + math.max(mm(0.7), math.floor((cell_h - (bw + mm(0.3) + caption_h)) / 2))      -- centred in its cell
+            local avail_h = cell_h - caption_h - mm(1.5)
+            local bw, bh
+            if aspect then
+                bh = math.min(avail_h, math.floor((cell_w - mm(1.5)) * aspect)); bw = math.floor(bh / aspect)
+            else
+                bw = math.min(cell_w - mm(1.5), avail_h); bh = bw
+            end
+            local by = y + math.max(mm(0.7), math.floor((cell_h - (bh + mm(0.3) + caption_h)) / 2))      -- centred in its cell
             cells[#cells + 1] = {
                 x = x, y = y, w = cell_w, h = cell_h, row = r, col = c,
-                board = { x = x + math.floor((cell_w - bw) / 2), y = by, w = bw },
-                caption = { x = x + mm(2), y = by + bw + mm(0.3), w = cell_w - mm(3), h = caption_h },
+                board = { x = x + math.floor((cell_w - bw) / 2), y = by, w = bw, h = bh },
+                caption = { x = x + mm(2), y = by + bh + mm(0.3), w = cell_w - mm(3), h = caption_h },
             }
         end
     end
     return { sw = sw, sh = sh, pad = pad, large = true,
              header = { x = 0, y = 0, w = sw, h = header_h },
              footer = { x = 0, y = sh - footer_h, w = sw, h = footer_h },
+             aspect_cells = aspect ~= nil,
              cells = cells, per_page = cols * rows }
 end
 
@@ -112,20 +122,22 @@ function Grid:init()
     self.sw, self.sh = Screen:getWidth(), Screen:getHeight()
     self.dimen = Geom:new{ x = 0, y = 0, w = self.sw, h = self.sh }
     self.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = self.dimen } } }
-    if DeviceProfile.current().layout == "large" then       -- swiping left or right turns the page (the Forma's page is as it was)
+    if DeviceProfile.large() then       -- swiping left or right turns the page (the Forma's page is as it was)
         self.ges_events.Swipe = { GestureRange:new{ ges = "swipe", range = self.dimen } }
+        -- pressing and holding on a game (the caller says what that does)
+        if rawget(self, "on_hold") then self.ges_events.Hold = { GestureRange:new{ ges = "hold", range = self.dimen } } end
     end
     self.key_events = {
         Back = { { "Back" } },
         Next = { { { "RPgFwd", "LPgFwd" } }, event = "NavKey", args = "next" },
         Prev = { { { "RPgBack", "LPgBack" } }, event = "NavKey", args = "prev" },
     }
-    if DeviceProfile.current().layout == "large" then
+    if DeviceProfile.large() then
         local cols, rows = rawget(self, "cols") or 3, rawget(self, "rows") or 4      -- the caller's choice, else 3 x 4
         local view = Grid.VIEWS[rawget(self, "per_page") or 0]
         if view then cols, rows = view[1], view[2] end                               -- or a games-per-page view
         self.cols, self.rows = cols, rows
-        self.lay = Grid.layout_large(self.sw, self.sh, cols, rows, Kit.mm)
+        self.lay = Grid.layout_large(self.sw, self.sh, cols, rows, Kit.mm, rawget(self, "portrait"))
     else
         self.lay = Grid.layout(self.sw, self.sh, self.cols, self.rows, Kit.dp)
     end
@@ -135,12 +147,6 @@ end
 
 function Grid:page_count() return math.max(1, math.ceil(#self.items / self.lay.per_page)) end
 function Grid:getSize() return self.dimen end
-
-function Grid:set_items(items)
-    self.items = items
-    if self.page > self:page_count() then self.page = self:page_count() end
-    UIManager:setDirty(self, "ui")
-end
 
 function Grid:goto_page(p)
     p = math.max(1, math.min(self:page_count(), p))
@@ -152,6 +158,7 @@ end
 -- A swipe to the left goes on to the next page, to the right back to the one before; others are not used here
 function Grid:onSwipe(_, ges)
     if self.closed then return true end
+    if self.filter_open then return true end
     local d = ges and ges.direction
     if d == "west" then self:goto_page(self.page + 1)
     elseif d == "east" then self:goto_page(self.page - 1) end
@@ -194,18 +201,20 @@ function Grid:_paint_cell(bb, x, y, cell, item)
         local box = cell.board
         local img = item._img
         if img == nil then
-            local ok, made = pcall(item.image, box.w, box.w)
+            local ok, made = pcall(item.image, box.w, box.h or box.w)
             img = (ok and made) or false
             item._img = img
         end
+        local bh = box.h or box.w
         if img then
             local iw, ih = img:getWidth(), img:getHeight()
-            local x0, y0 = x + box.x + math.floor((box.w - iw) / 2), y + cell.board.y + math.floor((box.w - ih) / 2)
+            local x0, y0 = x + box.x + math.floor((box.w - iw) / 2), y + cell.board.y + math.floor((bh - ih) / 2)
             bb:blitFrom(img, x0, y0, 0, 0, iw, ih)
             Kit.border(bb, x0, y0, iw, ih, 2, Kit.DARK)
         else
-            local size = math.floor(box.w * 0.6)
-            Icons.draw(bb, "book", x + box.x + math.floor((box.w - size) / 2), y + box.y + math.floor((box.w - size) / 2), size, Kit.WHITE)
+            local size = math.floor(math.min(box.w, bh) * 0.6)
+            Kit.border(bb, x + box.x, y + box.y, box.w, bh, 2, Kit.DARK)
+            Icons.draw(bb, "book", x + box.x + math.floor((box.w - size) / 2), y + box.y + math.floor((bh - size) / 2), size, Kit.WHITE)
         end
     end
     local b = item.board
@@ -250,11 +259,37 @@ function Grid:_paint_cell(bb, x, y, cell, item)
             Kit.text_left(bb, nx, ny, line, px, Kit.BLACK, true, room)
         end
     end
-    if item.analysed then                              -- over the board's upper right corner
+    if item.marks and #item.marks > 0 then             -- the marks of a game, along the bottom edge of its board
+        local bx, bw = x + cell.board.x, cell.board.w
+        local sz = math.floor(bw * 0.2)
+        local gap = math.floor(sz * 0.12)
+        local mx, my = bx + gap, y + cell.board.y + (cell.board.h or bw) - sz - gap
+        for _, id in ipairs(item.marks) do
+            if mx + sz > bx + bw then break end
+            Icons.tag(bb, id, mx, my, sz)
+            mx = mx + sz + gap
+        end
+    elseif item.analysed then                          -- over the board's upper right corner
         Icons.gear_bulb(bb, x + cell.board.x + cell.board.w - bulb, y + cell.board.y, bulb)
     end
     if named and item.score then
         self:_paint_score_below(bb, x + c.x, y + c.y, c.w, c.h, item)
+        return
+    end
+    if self.lay.large and self.lay.aspect_cells then
+        -- upright pictures (books): the title below, on two lines when it needs them, then a small line (author, size)
+        local px = Kit.mm(3.7)
+        local lines = Kit.wrap(bb, item.title or "", px, c.w, true)
+        local ly = y + c.y + px * 0.7
+        for i = 1, math.min(2, #lines) do
+            local line = lines[i]
+            if i == 2 and #lines > 2 then line = Kit.fit(bb, table.concat(lines, " ", 2), px, c.w, true) end
+            Kit.text_left(bb, x + c.x, ly, line, px, Kit.BLACK, true, c.w)
+            ly = ly + px * 1.25
+        end
+        if (item.subtitle or "") ~= "" then
+            Kit.text_left(bb, x + c.x, ly + px * 0.15, item.subtitle, math.floor(px * 0.82), Kit.DARK, false, c.w)
+        end
         return
     end
     if named then
@@ -275,6 +310,19 @@ function Grid:_paint_cell(bb, x, y, cell, item)
         Kit.text_left(bb, x + c.x, ty, item.title or "", tpx, Kit.BLACK, not self.compact, c.w)
         Kit.text_left(bb, x + c.x, ty + tpx * 0.5 + spx * 0.9, item.subtitle or "", spx, item.mine and Kit.BLACK or Kit.DARK, item.mine or self.compact, c.w)
     end
+end
+
+-- A game chosen for deleting: a heavy edge round its board and a large check mark in the middle of it
+function Grid:_paint_checked(bb, x, y, cell)
+    local b = cell.board
+    local w, h = b.w, b.h or b.w
+    Kit.border(bb, x + b.x, y + b.y, w, h, math.max(4, Kit.mm(0.9)), Kit.BLACK)
+    local r = math.floor(math.min(w, h) * 0.24)
+    local cx, cy = x + b.x + math.floor(w / 2), y + b.y + math.floor(h / 2)
+    bb:paintCircle(cx, cy, r + math.max(3, Kit.mm(0.6)), Kit.WHITE)
+    bb:paintCircle(cx, cy, r, Kit.BLACK)
+    local g = math.floor(r * 1.5)
+    Topbar.glyph(bb, "check", cx - math.floor(g / 2), cy - math.floor(g / 2), g, Kit.WHITE)
 end
 
 function Grid:paintTo(bb, x, y)
@@ -308,11 +356,13 @@ function Grid:paintTo(bb, x, y)
         local item, cell = self.items[first + i], L.cells[i]
         if item then
             self:_paint_cell(bb, x, y, cell, item)
+            if self.selecting and self.selected[item.id] then self:_paint_checked(bb, x, y, cell) end
             self._rects.cells[#self._rects.cells + 1] = { x = x + cell.x, y = y + cell.y, w = cell.w, h = cell.h, item = item }
         end
     end
 
     if not L.large then self:_paint_footer(bb, x, y) end
+    if self.filter_open and self.filter_menu then self:_paint_filter(bb, x, y) end
 end
 
 -- The Forma's row of text buttons along the bottom
@@ -344,15 +394,150 @@ function Grid:_paint_topbar(bb, x, y)
     for _, b in ipairs(self.buttons) do
         icons[#icons + 1] = { id = b.id, glyph = b.icon or ICON_FOR[b.id] or "menu", style = b.style, enabled = b.enabled }
     end
+    if self.filter_menu then
+        -- the funnel, just before the last icon; framed while only some of the games are being shown
+        local on = self.filter_open
+        for _, c in ipairs(self.filter_menu.chips or {}) do on = on or c.selected end
+        table.insert(icons, #icons, { id = "filter", glyph = "filter", on = on and true or false })
+    end
     if self.header_button then icons[#icons + 1] = { id = "header", glyph = "plus" } end
-    local rects = Topbar.paint(bb, x, y, self.sw, { title = self.title, back = true, home = true, goto_menu = true })
+    local title = self.title
+    if self.selecting then title = "Select games to delete" end
+    local rects = Topbar.paint(bb, x, y, self.sw, { title = title, back = true, home = true, goto_menu = true })
     local f = self.lay.footer
-    for _, r in ipairs(Topbar.paint_bottom(bb, x, y + f.y, self.sw, { icons = icons })) do rects[#rects + 1] = r end
+    local row = self.selecting and self:_paint_select_row(bb, x, y + f.y, icons) or Topbar.paint_bottom(bb, x, y + f.y, self.sw, { icons = icons })
+    for _, r in ipairs(row) do rects[#rects + 1] = r end
     self._rects.buttons = rects
+end
+
+-- The bottom row while games are being chosen for deleting: the paging icons, Cancel, and the garbage can grown into the
+-- button that deletes what is chosen (grey until something is)
+function Grid:_paint_select_row(bb, x, y, icons)
+    local mm, h = Kit.mm, self.lay.footer.h
+    local n = self:selected_count()
+    local paging = math.floor(self.sw * 0.36)
+    local rects = Topbar.paint_bottom(bb, x, y, paging, { icons = { icons[1], icons[2], icons[3] } })
+    Kit.fill(bb, x + paging, y, self.sw - paging, h, Kit.WHITE)
+    Kit.fill(bb, x + paging, y, self.sw - paging, 2, Kit.BLACK)
+    local m, px = mm(1.5), mm(4.3)
+    local bh = h - 2 * m
+    local cw = math.floor(self.sw * 0.19)
+    local cx = x + paging + m
+    Kit.fill(bb, cx, y + m, cw, bh, Kit.WHITE)
+    Kit.border(bb, cx, y + m, cw, bh, 3, Kit.BLACK)
+    Kit.text_centered(bb, cx + cw / 2, y + m + bh / 2, "Cancel", px, Kit.BLACK, true)
+    rects[#rects + 1] = { id = "select_cancel", x = cx, y = y, w = cw, h = h, enabled = true }
+    local dx = cx + cw + m
+    local dw = x + self.sw - m - dx
+    local ink = n > 0 and Kit.WHITE or Kit.GRAY
+    Kit.fill(bb, dx, y + m, dw, bh, n > 0 and Kit.BLACK or Kit.PALE)
+    Kit.border(bb, dx, y + m, dw, bh, 3, n > 0 and Kit.BLACK or Kit.MID)
+    local label = n > 1 and ("Delete " .. n .. " selected games") or "Delete selected game"
+    local icon, gap = math.floor(bh * 0.7), mm(1.5)
+    label = Kit.fit(bb, label, px, dw - icon - gap - 2 * m, true)
+    local tw = Kit.text_width(bb, label, px, true)
+    local left = dx + math.floor((dw - icon - gap - tw) / 2)
+    Topbar.glyph(bb, "trash", left, y + m + math.floor((bh - icon) / 2), icon, ink)
+    Kit.text_left(bb, left + icon + gap, y + m + bh / 2, label, px, ink, true)
+    rects[#rects + 1] = { id = "select_delete", x = dx, y = y, w = dw, h = h, enabled = n > 0 }
+    return rects
+end
+
+-- The pop-up above the funnel (the Elipsa's Saved games): a box for each tag, a picture and a name in two columns, inverted when
+-- it is chosen; under them "Show all games" and "New tag". The page stays where it is underneath.
+-- self.filter_menu = { chips = { { id, label, mark, selected } }, on_toggle(id), on_none(), on_add() }
+function Grid:_paint_filter(bb, x, y)
+    local fm, mm = self.filter_menu, Kit.mm
+    local chips = fm.chips or {}
+    local pad, gap, px = mm(2), mm(1.5), mm(4.3)
+    local ch = mm(11)
+    local boxes = {}
+    for _, c in ipairs(chips) do boxes[#boxes + 1] = c end
+    local n_tags = #boxes
+    boxes[#boxes + 1] = { id = "__none", label = "Show all games", glyph = "grid" }
+    boxes[#boxes + 1] = { id = "__add", label = "New tag", glyph = "plus" }
+    local cw = 0
+    for _, c in ipairs(boxes) do cw = math.max(cw, TagChips.text_width(bb, c, ch, px)) end
+    cw = math.min(cw, math.floor((self.sw - 2 * pad - gap - mm(4)) / 2))
+    local tag_rows = math.ceil(n_tags / 2)
+    local w = 2 * pad + 2 * cw + gap
+    local h = 2 * pad + (tag_rows + 1) * ch + tag_rows * gap + gap
+    local f = self.lay.footer
+    local mid = self.sw / 2
+    for _, r in ipairs(self._rects.buttons) do if r.id == "filter" then mid = r.x - x + r.w / 2 end end
+    local px0 = x + math.max(mm(1), math.min(self.sw - w - mm(1), math.floor(mid - w / 2)))
+    local py0 = y + f.y - h - mm(1)
+    Kit.fill(bb, px0, py0, w, h, Kit.BLACK)
+    Kit.fill(bb, px0 + 3, py0 + 3, w - 6, h - 6, Kit.WHITE)
+    local rects = {}
+    local function put(c, i, top)
+        local bx, by = px0 + pad + (i % 2) * (cw + gap), top + math.floor(i / 2) * (ch + gap)
+        local shown = { id = c.id, mark = c.mark, glyph = c.glyph, selected = c.selected,
+                        label = Kit.fit(bb, c.label, px, cw - math.floor(ch * 0.74) - mm(5), true) }
+        TagChips.text_chip(bb, bx, by, cw, ch, shown, px)
+        rects[#rects + 1] = { id = c.id, x = bx, y = by, w = cw, h = ch }
+    end
+    for i = 1, n_tags do put(boxes[i], i - 1, py0 + pad) end
+    local last = py0 + pad + tag_rows * (ch + gap) + gap
+    Kit.fill(bb, px0 + pad, last - gap, w - 2 * pad, 2, Kit.MID)
+    put(boxes[n_tags + 1], 0, last); put(boxes[n_tags + 2], 1, last)
+    self._rects.filter = { panel = { x = px0, y = py0, w = w, h = h }, boxes = rects }
+end
+
+function Grid:set_filter_open(open)
+    self.filter_open = open or false
+    UIManager:setDirty(self, "ui")
+end
+
+-- A tap while the pop-up is up: a box does its thing (the pop-up stays, so that more can be chosen), outside puts it away
+function Grid:_filter_tap(p)
+    local F, fm = self._rects.filter, self.filter_menu
+    local hit = F and Kit.hit(F.boxes, p.x, p.y)
+    if hit then
+        if hit.id == "__add" then if fm.on_add then Kit.safe(fm.on_add) end
+        elseif hit.id == "__none" then
+            if fm.on_none then Kit.safe(fm.on_none) end
+            self:set_filter_open(false)
+        elseif fm.on_toggle then Kit.safe(function() fm.on_toggle(hit.id) end) end
+    elseif not (F and Kit.inside(F.panel, p.x, p.y)) then
+        self:set_filter_open(false)
+    end
+end
+
+-- Choosing games to delete, on this page: a tap on a game ticks or unticks it
+function Grid:set_selecting(on)
+    self.selecting, self.selected, self.filter_open = on or false, {}, false
+    UIManager:setDirty(self, "ui")
+end
+
+function Grid:selected_count()
+    local n = 0
+    for _ in pairs(self.selected or {}) do n = n + 1 end
+    return n
+end
+
+function Grid:selected_items()
+    local out = {}
+    for _, item in ipairs(self.items) do if (self.selected or {})[item.id] then out[#out + 1] = item end end
+    return out
+end
+
+-- Show another list of games on this page (for instance after a tag was chosen), from the first page
+function Grid:set_items(items, empty_text)
+    self.items = items
+    self.empty_text = empty_text
+    self.page = 1
+    UIManager:setDirty(self, "ui")
+end
+
+function Grid:set_filter(menu)
+    self.filter_menu = menu
+    UIManager:setDirty(self, "ui")
 end
 
 function Grid:onTap(_, ges)
     local p = ges.pos
+    if self.filter_open and self.filter_menu then self:_filter_tap(p); return true end
     if self._rects.back and Kit.hit({ self._rects.back }, p.x, p.y) then self:close(); return true end
     if self._rects.header_button and Kit.hit({ self._rects.header_button }, p.x, p.y) then
         if self.on_header then self:_leave(self.on_header) end
@@ -361,12 +546,18 @@ function Grid:onTap(_, ges)
     local b = Kit.hit(self._rects.buttons, p.x, p.y)
     if b then
         if b.enabled == false or b.id == "page" then return true end
-        if b.id == "back" then self:close()
+        if b.id == "back" and self.selecting then self:set_selecting(false)
+        elseif b.id == "back" then self:close()
+        elseif b.id == "filter" then self:set_filter_open(true)
+        elseif b.id == "select_cancel" then self:set_selecting(false)
+        elseif b.id == "select_delete" then
+            if self.on_delete_selected then Kit.safe(function() self.on_delete_selected(self:selected_items()) end) end
         elseif b.id == "home" then if Topbar.hooks.home then self:_leave(Topbar.hooks.home) end
         elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_leave(fn) end)
         elseif b.id == "header" then if self.on_header then self:_leave(self.on_header) end
         elseif b.id == "prev" then self:goto_page(self.page - 1)
         elseif b.id == "next" then self:goto_page(self.page + 1)
+        elseif b.id == "delete" and rawget(self, "on_delete_selected") and self.lay.large then self:set_selecting(true)
         elseif b.id == "view" and self.on_view then self:_leave(self.on_view)
         else
             local fn = (self.on_button and function() self.on_button(b.id) end)
@@ -379,7 +570,21 @@ function Grid:onTap(_, ges)
         return true
     end
     local cell = Kit.hit(self._rects.cells, p.x, p.y)
+    if cell and self.selecting then
+        local id = cell.item.id
+        self.selected[id] = (not self.selected[id]) or nil
+        UIManager:setDirty(self, "ui")
+        return true
+    end
     if cell and self.on_select then self:_leave(function() self.on_select(cell.item) end) end
+    return true
+end
+
+-- Press and hold on a game
+function Grid:onHold(_, ges)
+    if self.selecting or self.filter_open then return true end
+    local cell = ges and ges.pos and Kit.hit(self._rects.cells, ges.pos.x, ges.pos.y)
+    if cell and self.on_hold then Kit.safe(function() self.on_hold(cell.item) end) end      -- this page stays up behind the window
     return true
 end
 
@@ -392,7 +597,12 @@ function Grid:_leave(fn)
     Kit.safe(fn)
 end
 
-function Grid:onBack() self:close(); return true end
+function Grid:onBack()
+    if self.filter_open then self:set_filter_open(false)
+    elseif self.selecting then self:set_selecting(false)
+    else self:close() end
+    return true
+end
 
 function Grid:close()
     if self.closed then return end

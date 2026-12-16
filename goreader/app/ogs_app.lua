@@ -18,12 +18,14 @@ local GameScreen = require("goreader.ui.gamescreen")
 local OGSGame    = require("goreader.core.ogsgame")
 local Chat       = require("goreader.core.chat")
 
+local AppBase = require("goreader.app.appbase")
+
 local App = {}
 App.__index = App
 
 function App.new(opts) return setmetatable({ session = nil, home = opts and opts.home }, App) end
 
-function App:go_home() if self.home then self.home() end end
+App.go_home = AppBase.go_home
 
 -- A connected session, opening one if needed; calls cb(session) or cb(nil, why)
 function App:with_session(cb)

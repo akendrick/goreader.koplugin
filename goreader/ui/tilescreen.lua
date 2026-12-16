@@ -62,7 +62,7 @@ function Tiles:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = self.sw, h = self.sh }
     self.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = self.dimen } } }
     self.key_events = { Back = { { "Back" } } }
-    self.large = DeviceProfile.current().layout == "large"
+    self.large = DeviceProfile.large()
     -- the home page (no Back) has a taller strip, with the page's own icons beside the cross
     self.tall = self.large and self.on_back == nil
     self.lay = Tiles.layout(self.sw, self.sh, self.cols, self.rows, Kit.dp,

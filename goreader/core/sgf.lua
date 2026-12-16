@@ -36,16 +36,6 @@ function SGF.coord_to_sgf(col, row)
            string.char(string.byte('a') + row - 1)
 end
 
--- Convert SGF coord to display notation (e.g. col=4,row=16 on 19x19 → "D4")
--- Display: col A–T (skipping I), row 1–19 (1 = bottom)
-function SGF.coord_to_display(col, row, board_size)
-    board_size = board_size or 19
-    local col_letters = "ABCDEFGHJKLMNOPQRST"  -- no I
-    local display_col = col_letters:sub(col, col)
-    local display_row = board_size - row + 1
-    return display_col .. tostring(display_row)
-end
-
 -- ---------------------------------------------------------------------------
 -- NODE
 -- ---------------------------------------------------------------------------
@@ -74,12 +64,6 @@ function Node:get_all(prop)
     return self.props[prop] or {}
 end
 
--- True if node has a non-empty comment
-function Node:has_comment()
-    local c = self:get("C")
-    return c and c ~= ""
-end
-
 -- The move played on this node: returns "B" or "W", coord_str, or nil if no move
 function Node:move()
     if self.props["B"] then return "B", self.props["B"][1] end
@@ -103,16 +87,6 @@ function Node:move_number()
         cur = cur.parent
     end
     return n
-end
-
--- Number of children (variations)
-function Node:num_children()
-    return #self.children
-end
-
--- Main line child (first child)
-function Node:main_child()
-    return self.children[1]
 end
 
 -- ---------------------------------------------------------------------------
@@ -484,13 +458,6 @@ function Game:go_prev()
         return true
     end
     return false
-end
-
-function Game:go_forward(n)
-    n = n or 1
-    for _ = 1, n do
-        if not self:go_next() then break end
-    end
 end
 
 -- Is `node` off the game itself: inside a variation, or a move the reader tried (GRP)?

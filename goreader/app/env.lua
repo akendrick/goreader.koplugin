@@ -247,25 +247,6 @@ function Env.pause_text(v)
     return (v == math.floor(v) and string.format("%d", v) or string.format("%.1f", v)) .. " seconds"
 end
 
--- Settings "Auto-save variations": every line tried in Try moves goes into the game's own SGF
-function Env.autosave_lines()
-    local ok, s = pcall(Env.settings)
-    if not ok or not s then return false end
-    return s:get("tryout.autosave") == true
-end
-
-function Env.set_autosave_lines()
-    local s = Env.settings()
-    local on = Env.autosave_lines()
-    Env.choice_dialog("Auto-save variations\nNow: " .. (on and "ON" or "OFF")
-        .. "\nOn: every line you try in a Dragon Go Server game is kept in that game's file under Saved games.", {
-        { "on", "On" }, { "off", "Off" }, { "cancel", "Cancel" } }, function(choice)
-        if choice ~= "on" and choice ~= "off" then return end
-        s:set("tryout.autosave", choice == "on"); s:save()
-        Env.info("Auto-save variations is " .. (choice == "on" and "on" or "off") .. ".", 2)
-    end)
-end
-
 function Env.set_button_pause()
     local s = Env.settings()
     local function show()
