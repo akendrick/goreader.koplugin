@@ -1,6 +1,11 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.5-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.6-beta.**
+
+> **BETA WARNING.** This is beta software. It is tested on a Kobo Elipsa 2E and a Kobo Forma and on a desktop test set, and on
+> nothing else. Expect rough edges, and keep a copy of your saved games (the `.goreader` and `GOReader` folders) before you
+> update. It changes how KOReader opens Go books (see *Go books* below); **Settings > Open Go books here** turns that off.
+> Please report problems at https://github.com/akendrick/goreader.koplugin/issues.
 
 Mainly a Go playing and recording app, with online play on OGS and an interactive Go book reader.
 Written and tested on a Kobo Forma; other KOReader devices may work but are untested.
@@ -45,10 +50,10 @@ answer the quizzes. Books are found anywhere in the library by what is inside th
 turned into a prepared copy the first time you open it (your original is never changed); the first open
 takes a while and later opens are quick. In a book, tap the top-right corner, or open the menu, to leave it.
 
-Books are found wherever they are in your library. To be sure, copy a Go book (an EPUB from gobooks.com) into the folder
-**`GOReader/Go books`**, which GOReader creates the first time you open Go books (next to your other books on a Kobo; in
-KOReader's home folder on other readers). Nothing is moved: your books stay where they are. If a scan finds no Go book, GOReader
-says which folders it looked in and how many EPUB files it saw in each.
+Open a Go book from KOReader's file browser, its history or ZenOS and it opens here, with its diagrams live: there is no folder
+to copy books into, and nothing is moved. Prepared copies are kept in a hidden folder (`.goreader/books`). The Go books page lists
+what GOReader has found. If a scan finds none, it says which folders it looked in and how many EPUB files it saw in each.
+Settings > Open Go books here turns the automatic opening off.
 
 ## Install
 

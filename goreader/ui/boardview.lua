@@ -277,9 +277,9 @@ function BoardView.paint(bb, x, y, lay, state, opts)
     -- engine candidates and variation choices: a lettered disc
     local function letter(c, played)
         local sx, sy = BoardView.px(lay, c.col, c.row)
-        if c.grey and c.color then                          -- a variation to step into: a grey stone with its letter
-            tried_stone(bb, x + sx, y + sy, r, c.color)
-            Kit.text_centered(bb, x + sx, y + sy, c.label or "?", math.floor(r * 1.15), c.color == "B" and Kit.WHITE or Kit.BLACK, true)
+        if c.grey then                                      -- a variation to step into: its letter alone, the grid cleared behind it
+            disc(bb, x + sx, y + sy, math.floor(r * 0.85), board_bg)
+            Kit.text_centered(bb, x + sx, y + sy, c.label or "?", math.floor(r * 1.5), Kit.BLACK, true)
             return
         end
         disc(bb, x + sx, y + sy, r, Kit.BLACK)

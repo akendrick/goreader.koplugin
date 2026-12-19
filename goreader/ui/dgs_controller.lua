@@ -38,7 +38,7 @@ function Controller.new(opts)
         schedule = opts.schedule or function(fn) fn() end, notify = opts.notify or function() end,
         play_out = opts.play_out,          -- function(controller): opens the play-out board
         go_next = opts.go_next, cross_lines = opts.cross_lines,
-        tried = opts.tried,                -- function(game) -> points already tried, to letter on the board
+        tried = opts.tried,                -- function(game) -> the lines already tried here, counted on the Play out button
         resign = opts.resign,              -- function({gid, move_id}) -> true | nil, why: resign the game on the server
         choose = opts.choose,              -- function(title, { {id, label}, ... }, cb(id)): a few choices on screen
         after = opts.after,                -- function(seconds, fn): run fn later (the replay of the last moves steps on by itself)
@@ -59,11 +59,6 @@ function Controller:state()
     local g = self.game
     if not g:staged() then self.phase = nil end
     local board, s = g:board_state(self.phase == "confirm" and "confirm" or "options", self.cross_lines)
-    -- lines tried in the play-out: their first moves stay lettered on the board while it is still your move
-    if self.tried and not g:staged() and g:can_move() then
-        local points = self.tried(g)
-        if points and #points > 0 then board.variations = points end
-    end
     local st = {
         title = (g.opponent and (g.opponent .. "  ·  ") or "") .. s.size .. "x" .. s.size,
         counter = s.move_number .. " / " .. s.total,
@@ -110,6 +105,11 @@ function Controller:state()
             -- the Elipsa's flag: Pass or Resign, a choice (resigning is possible on the opponent's turn too)
             row[#row + 1] = { id = "flag", label = "Pass or resign", enabled = not g:finished() }
         elseif g:can_move() then row[#row + 1] = { id = "pass", label = "Pass" } end
+        -- the Elipsa's way into Play it out. The lines tried are shown only there: the game opens as the plain position
+        if self.cross_lines and self.play_out and g:can_move() then
+            local n = #(self.tried and self.tried(g) or {})
+            row[#row + 1] = { id = "tryout", label = n > 0 and ("Play out (" .. n .. ")") or "Play out" }
+        end
         if self.chat then row[#row + 1] = { id = "chat", label = "Chat" } end
         row[#row + 1] = { id = "reload", label = "Refresh" }
         st.bottom = { kind = "buttons", rows = { row } }
@@ -302,6 +302,9 @@ function Controller:button(id)
         if g:staged() then self.phase = "confirm" end
     elseif id == "playout" then
         if g:staged() and self.play_out then self.play_out(self) end
+    elseif id == "tryout" then
+        g.message = nil
+        if g:can_move() and self.play_out then self.play_out(self) end
     elseif id == "pass" then
         local ok, why = g:stage_pass()
         if not ok then g.message = REASONS[why] or "Cannot pass now." else self.phase = "options" end

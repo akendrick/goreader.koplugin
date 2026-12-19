@@ -343,6 +343,26 @@ function Env.set_coordinates()
     end)
 end
 
+--[[ Go books open in GOReader (prepared, with live diagrams) whichever way they are opened: on by default. Off, an interactive
+     Go book opened from the file browser or ZenOS opens like any other EPUB. ("Open with" always opens it the way you pick.) ]]
+function Env.open_go_books_on()
+    local ok, v = pcall(function() return Env.settings():get("books.open_in_goreader") end)
+    return not ok or v ~= false          -- on unless switched off; any trouble reading it leaves it on
+end
+
+function Env.set_open_go_books()
+    local s = Env.settings()
+    local on = Env.open_go_books_on()
+    Env.choice_dialog("Open Go books in GOReader\nNow: " .. (on and "ON" or "OFF")
+        .. "\nOn: an interactive Go book opens in GOReader (with its live diagrams) from the file browser, ZenOS and the history too."
+        .. "\nThe first time, a copy is prepared; your original is never changed.", {
+        { "on", "On" }, { "off", "Off" }, { "cancel", "Cancel" } }, function(choice)
+        if choice ~= "on" and choice ~= "off" then return end
+        s:set("books.open_in_goreader", choice == "on"); s:save()
+        Env.info("Go books " .. (choice == "on" and "open in GOReader." or "open like any other book."), 2)
+    end)
+end
+
 -- Settings > Forget sign-ins: remove every saved name and password (Dragon Go Server and OGS)
 function Env.forget_logins()
     Env.choice_dialog("Forget the saved sign-ins?\nThe Dragon Go Server and OGS names and passwords are removed from this reader.", {

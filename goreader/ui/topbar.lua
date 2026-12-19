@@ -84,6 +84,13 @@ GLYPHS.replay5 = function(g)                       -- a circular arrow turning b
     g.tri(ex + dx * 19, ey + dy * 19, ex + nx * 16, ey + ny * 16, ex - nx * 16, ey - ny * 16)
     g.text(50, 56, "5", 54)
 end
+GLYPHS.thought = function(g)                       -- a thought bubble: Play it out
+    local puffs = { { 26, 46, 19 }, { 44, 30, 22 }, { 69, 32, 21 }, { 81, 50, 17 }, { 57, 56, 21 }, { 34, 60, 16 } }
+    for _, p in ipairs(puffs) do g.disc(p[1], p[2], p[3]) end
+    for _, p in ipairs(puffs) do g.disc(p[1], p[2], p[3] - 7, Kit.WHITE) end
+    g.disc(50, 44, 22, Kit.WHITE)
+    g.disc(20, 83, 10); g.disc(20, 83, 4, Kit.WHITE); g.disc(6, 95, 6)
+end
 GLYPHS.more = function(g) for _, cx in ipairs({ 20, 50, 80 }) do g.disc(cx, 50, 8) end end
 GLYPHS.numbers = function(g)                       -- stones numbered 1 and 2 on the lines of a board
     g.line(6, 32, 94, 32, 4); g.line(6, 68, 94, 68, 4); g.line(32, 6, 32, 94, 4); g.line(68, 6, 68, 94, 4)
@@ -356,7 +363,7 @@ end
 -- Buttons that are drawn as icons, not words, on the Elipsa (by the button's id)
 Topbar.ROW_ICON = { first = "first", last = "last", prev = "chevron_left", next = "chevron_right", back10 = "back10",
                     ahead10 = "ahead10", replay5 = "replay5", pass = "flag", flag = "flag", chat = "chat", reload = "refresh", more = "more", __more = "more",
-                    numbers = "numbers", prev_error = "err_prev", next_error = "err_next", play = "play" }
+                    tryout = "thought", numbers = "numbers", prev_error = "err_prev", next_error = "err_next", play = "play" }
 
 -- A row of buttons on the Elipsa: the ones with a picture are bare icons (no box), the rest are the usual boxes. Each
 -- gets an equal share of the row. `items` are { id, label, style }; "Chat (2)" shows the 2 on the icon, and a

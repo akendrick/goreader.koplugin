@@ -77,6 +77,10 @@ board for thinking ahead (their move, then your answers; the row says THINKING A
 opponent then plays a move you tried, your answers to it are there as lines when it is your turn. The Forma keeps its earlier
 play-out board.
 
+**Go books open in GOReader from anywhere.** An interactive Go book opened from the file browser, ZenOS or the history is prepared the
+first time (a copy is written next to the other prepared books; your original is never changed) and opens with its live diagrams. Books
+that are not Go books, prepared copies, and anything opened with "Open with" are left alone. Settings > "Open Go books here" turns it off.
+
 **Go books** (Elipsa): the page of books shows upright covers (about 1 to 1.45), the title below each (two lines if it needs them),
 then the author (if you gave one) and the file size, and a picture for each tag the book has (a star = favourite, a ribbon = to read,
 an open book = reference, a label = your own). **Press and hold** on a book (on the page of covers or in the list) opens a window

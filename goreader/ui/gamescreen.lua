@@ -176,7 +176,7 @@ function GameScreen.with_strip(st)
         local function add(btn) if btn then row[#row + 1] = btn end end
         add(have.first); add(have.prev); add(have.replay5)
         add(have.flag or have.pass or { id = "flag", label = "Pass or resign", enabled = false })
-        add(have.chat); add(have.next); add(have.last)
+        add(have.tryout); add(have.chat); add(have.next); add(have.last)
         local rows = { row }
         for i = 2, #b.rows do rows[#rows + 1] = b.rows[i] end
         out.bottom = { kind = "buttons", rows = rows }

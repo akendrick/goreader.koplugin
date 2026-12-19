@@ -239,6 +239,10 @@ function Controller:state()
     if player and g.phase == "play" and staged then
         -- the board fades, the chosen point stays black and ringed; the confirmation sits under the board
         if staged.col then
+            local probe = rules:clone()                       -- stones it would capture are shown already off the board
+            if probe:play(staged.color, staged.col, staged.row) then
+                st.board.board = require("goreader.core.rules").rows_of(probe, size)
+            end
             st.board.board[staged.row][staged.col] = staged.color
             st.board.focus = { col = staged.col, row = staged.row, color = staged.color }
             st.board.last = nil

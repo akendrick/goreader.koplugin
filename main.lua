@@ -33,6 +33,7 @@ function GOReader:init()
     local mok, mwhy = pcall(Env.migrate_root)                 -- files of an older version move to the hidden folder, once
     if not mok then logger.warn("GOReader: moving files failed: " .. tostring(mwhy)) end
     require("goreader.ui.boardview").show_coordinates = function() return Env.coordinates_on() end
+    Env.safe("open go books in goreader", function() self:_install_open_redirect() end)
     self:_set_topbar_hooks()
     self:_register_zen()                                      -- ZenOS's Home, when ZenOS is already up (else onZenOSReady)
     if self.ui.menu then self.ui.menu:registerToMainMenu(self) end
@@ -364,6 +365,16 @@ end
 -- Go books list (works even when KOReader shows a virtual library, not folders)
 -- ---------------------------------------------------------------------------
 
+-- A Go book opens in GOReader (prepared, with live diagrams) however it is opened: file browser, ZenOS, history
+function GOReader:_install_open_redirect()
+    local ok, ReaderUI = pcall(require, "apps/reader/readerui")
+    if not ok then return end
+    require("goreader.book.open_redirect").install{
+        ReaderUI = ReaderUI, Env = Env, root = Env.ROOT, books_dir = Booklist.DEFAULT_DIR,
+        lfs = require("libs/libkoreader-lfs"), archiver = require("ffi/archiver"),
+        UIManager = UIManager, InfoMessage = InfoMessage, enabled = function() return Env.open_go_books_on() end }
+end
+
 function GOReader:openBook(path)
     if self.ui.document then
         if self.ui.switchDocument then return self.ui:switchDocument(path) end
@@ -382,28 +393,14 @@ end
 local LIBRARY_ROOT = require("goreader.services.paths").base()        -- /mnt/onboard on a Kobo; KOReader's home folder elsewhere
 local CACHE_FILE = Env.ROOT .. "/bookcache.json"
 
-local function load_cache()
-    local json = require("goreader.services.json")
-    local f = io.open(CACHE_FILE, "rb")
-    if not f then return {} end
-    local text = f:read("*a"); f:close()
-    local ok, t = pcall(json.decode, text)
-    return (ok and type(t) == "table") and t or {}
-end
+local function load_cache() return require("goreader.book.open_redirect").load_cache(Env.ROOT) end
+local function save_cache(cache) require("goreader.book.open_redirect").save_cache(Env.ROOT, cache) end
 
-local function save_cache(cache)
-    local json = require("goreader.services.json")
-    local f = io.open(CACHE_FILE, "wb")
-    if f then f:write(json.encode(cache)); f:close() end
-end
-
--- The visible folder to drop Go books into: <base>/GOReader/Go books
+-- No folder to drop Go books into any more: books open from wherever they are (open_redirect) and their prepared copies are kept in
+-- the hidden folder. The visible <base>/GOReader folder stays, since Receive games puts files in it.
 function GOReader:_make_book_folder(lfs)
     lfs = lfs or require("libs/libkoreader-lfs")
-    pcall(function()
-        lfs.mkdir(Env.OLD_ROOT)
-        lfs.mkdir(Booklist.DROP_DIR)
-    end)
+    pcall(function() lfs.mkdir(Env.OLD_ROOT) end)
 end
 
 -- Interactive Go books anywhere in the library (found by what is inside them)
@@ -492,7 +489,7 @@ function GOReader:_show_book_menu(up)
     self:_save_books(books)
     self:_show_book_grid(books, up)
     if #books == 0 and self.book_scan then          -- say where it looked, and where a book can be put
-        UIManager:show(InfoMessage:new{ text = require("goreader.book.library_books").nothing_found_text(self.book_scan, Booklist.DROP_DIR) })
+        UIManager:show(InfoMessage:new{ text = require("goreader.book.library_books").nothing_found_text(self.book_scan) })
     end
 end
 
@@ -556,7 +553,7 @@ function GOReader:_show_book_grid(books, up)
             self.book_page = screen.page
             BookMenu.open(ctx, item.group, function() UIManager:close(screen); self:showBookList(up) end, function() UIManager:close(screen) end)
         end or nil,
-        empty_text = _("No Go books yet. Put one in GOReader/Go books, then press Scan."),
+        empty_text = _("No Go books yet. Open a Go book from the file browser or ZenOS, then press Scan."),
         buttons = { { id = "scan", label = _("Scan") }, { id = "list", label = _("List") } },
         on_select = function(item)
             self.book_page = screen.page
@@ -692,6 +689,7 @@ function GOReader:_tree()
             { text = "Optional features", icon = "switch", what = "optional features", run = function(up) up(); Env.set_features() end },
             { text = "Keep awake", icon = "sun", what = "keep awake", run = function(up) up(); Env.set_keep_awake() end },
             { text = "Connection test", icon = "check", what = "ogs test", run = function(up) apps.ogs:connection_test(up) end },
+            { text = "Open Go books here", icon = "book", what = "open go books", run = function(up) up(); Env.set_open_go_books() end },
         } },
     }
 end

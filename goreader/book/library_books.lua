@@ -174,20 +174,18 @@ function Lib.list(opts)
 end
 
 --[[ What to tell the reader when no Go book was found: where the search went and how many EPUB files it saw there, and
-     where to put one. `info` is the third result of Lib.list. ]]
-function Lib.nothing_found_text(info, drop_dir)
+     how to get one in (open it from the file browser or ZenOS). `info` is the third result of Lib.list. The hidden folder of
+     prepared copies is not listed. ]]
+function Lib.nothing_found_text(info)
     local lines = { "No interactive Go books were found.", "", "Looked in:" }
     lines[#lines + 1] = string.format("  %s  (%d EPUB file%s)", info.root, info.root_epubs, info.root_epubs == 1 and "" or "s")
     for _, e in ipairs(info.extras or {}) do
-        if e.path ~= drop_dir and not e.path:find("/%.goreader/") then
+        if e.epubs > 0 and not e.path:find("/%.goreader/") then      -- only the places that held EPUB files
             lines[#lines + 1] = string.format("  %s  (%d EPUB file%s)", e.path, e.epubs, e.epubs == 1 and "" or "s")
         end
     end
-    local mine = 0
-    for _, e in ipairs(info.extras or {}) do if e.path == drop_dir then mine = e.epubs end end
-    lines[#lines + 1] = string.format("  %s  (%d EPUB file%s)", drop_dir, mine, mine == 1 and "" or "s")
     lines[#lines + 1] = ""
-    lines[#lines + 1] = "Copy a Go book from gobooks.com (an EPUB) into the last folder, then press Scan."
+    lines[#lines + 1] = "Open a Go book (an EPUB from gobooks.com) from the file browser or ZenOS and GOReader prepares it. Then press Scan."
     return table.concat(lines, "\n")
 end
 

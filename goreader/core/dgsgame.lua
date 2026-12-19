@@ -188,6 +188,15 @@ function DGSGame:board_state(mode, cross)
     }
     local m = self.staged_move
     if m and not m.pass then
+        -- stones the move would capture are shown already off the board
+        local probe = self:at_latest() and self.replay.rules:clone()
+        if probe and probe:play(m.color, m.col, m.row) then
+            for r = 1, s.size do
+                for c = 1, s.size do
+                    if board[r][c] and not probe:get(c, r) then board[r][c] = nil end
+                end
+            end
+        end
         board[m.row][m.col] = m.color
         local spot = { col = m.col, row = m.row, color = m.color }
         if cross then st.pending, st.cross = spot, { col = m.col, row = m.row }       -- bold lines through the point, nothing dimmed
