@@ -75,6 +75,346 @@ PICTURES.document = function(d)    -- a saved game
     bb:paintCircle(math.floor(u(50)), math.floor(u(27, true)), math.floor(u(10, nil, true)), Kit.BLACK)
 end
 
+-- KIFU (Elipsa only, so not among NAMES): a close-up of a game, as a book's diagram shows it: five stones on the crossings of a
+-- few fine lines (no frame), numbered in the order they were played (black ones with white numbers, white ones with black)
+local DIGITS = {
+    ["1"] = { "010", "110", "010", "010", "111" },
+    ["2"] = { "111", "001", "111", "100", "111" },
+    ["3"] = { "111", "001", "111", "001", "111" },
+    ["4"] = { "101", "101", "111", "001", "001" },
+    ["5"] = { "111", "100", "111", "001", "111" },
+}
+-- The window is a piece of the bundled pro game (gobook.koplugin/sgf/ear-reddening-1846.sgf, Shusaku against Gennan Inseki): a corner
+-- area of five lines each way after move 47, the last five moves numbered 1 to 5 and the other stones as they were
+local KIFU_ROWS = { "BBBWW", ".5.BB", "..34.", "..12W", "....." }
+local KIFU_COLOUR = { ["1"] = "B", ["2"] = "W", ["3"] = "B", ["4"] = "W", ["5"] = "B" }
+PICTURES.kifu = function(d)
+    local bb, u = d.bb, d.u
+    local size = u(100, nil, true)
+    local thin = math.max(1, math.floor(size / 75))                 -- fine lines, as a book's diagram has them, running to the edge: no frame
+    local gap, first = 20.5, 9.5
+    for k = 0, 4 do
+        local v = first + k * gap
+        bb:paintRect(math.floor(u(0)), math.floor(u(v, true)) - math.floor(thin / 2), math.floor(size), thin, Kit.BLACK)
+        bb:paintRect(math.floor(u(v)) - math.floor(thin / 2), math.floor(u(0, true)), thin, math.floor(size), Kit.BLACK)
+    end
+    local cell = math.max(1, math.floor(u(1.9, nil, true)))
+    local r = u(9, nil, true)
+    local edge = math.max(2, math.floor(thin * 1.5))               -- a white stone is a thin ring
+    for row, line in ipairs(KIFU_ROWS) do
+        for col = 1, #line do
+            local ch = line:sub(col, col)
+            if ch ~= "." then
+                local cx, cy = u(first + (col - 1) * gap), u(first + (row - 1) * gap, true)
+                local colour = KIFU_COLOUR[ch] or ch                -- a digit is a numbered move, a letter a stone with no number
+                local black = colour == "B"
+                bb:paintCircle(math.floor(cx), math.floor(cy), math.floor(r), Kit.BLACK)
+                if not black then bb:paintCircle(math.floor(cx), math.floor(cy), math.floor(r - edge), Kit.WHITE) end
+                if DIGITS[ch] then
+                    local x0, y0 = math.floor(cx - cell * 1.5), math.floor(cy - cell * 2.5)
+                    for ry, bits in ipairs(DIGITS[ch]) do
+                        for rx = 1, 3 do
+                            if bits:sub(rx, rx) == "1" then
+                                bb:paintRect(x0 + (rx - 1) * cell, y0 + (ry - 1) * cell, cell, cell, black and Kit.WHITE or Kit.BLACK)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- An open book with a Go diagram, in grey, on its left page (Elipsa only, so not among NAMES): the Go book corner, in Settings and on the page.
+-- The pages are drawn with curved lines: the outer edges of the pages rise from the spine, fanned pages show above them, a ribbon hangs below.
+PICTURES.gobook = function(d)
+    local bb, u = d.bb, d.u
+    local size = u(100, nil, true)
+    local ow = math.max(2, math.floor(size * 0.035))                       -- the outline
+    local fine = math.max(1, math.floor(size * 0.012))                     -- the fine lines of the diagram
+    local function px(x, y) return u(x), u(y, true) end
+    local function curve(x0, y0, cx, cy, x1, y1, wd, c)                    -- a quadratic curve as a run of short lines
+        local steps = 28
+        local lx, ly = px(x0, y0)
+        for k = 1, steps do
+            local t = k / steps
+            local x = (1 - t) ^ 2 * x0 + 2 * (1 - t) * t * cx + t ^ 2 * x1
+            local y = (1 - t) ^ 2 * y0 + 2 * (1 - t) * t * cy + t ^ 2 * y1
+            local nx, ny = px(x, y)
+            line(bb, lx, ly, nx, ny, wd, c)
+            lx, ly = nx, ny
+        end
+    end
+    local function seg(x0, y0, x1, y1, wd, c) local ax, ay = px(x0, y0); local bx, by = px(x1, y1); line(bb, ax, ay, bx, by, wd, c) end
+    for _, m in ipairs({ -1, 1 }) do                                       -- m = -1: the left page, 1: the right
+        local function X(x) return 50 + m * x end
+        curve(X(0), 36, X(22), 26, X(42), 22, ow, Kit.BLACK)               -- the top of the page rises toward the outside
+        seg(X(42), 22, X(42), 66, ow, Kit.BLACK)                           -- the outer edge
+        curve(X(42), 66, X(22), 64, X(0), 78, ow, Kit.BLACK)               -- the foot of the page dips to the spine
+        curve(X(36), 16, X(20), 12, X(3), 27, ow, Kit.BLACK)               -- a fanned page above
+        seg(X(36), 16, X(36), 23, ow, Kit.BLACK)
+        curve(X(44), 72, X(24), 72, X(0), 88, ow, Kit.BLACK)               -- the cover under the page, meeting at the spine
+    end
+    seg(50, 36, 50, 78, ow, Kit.BLACK)                                     -- the spine
+    local rx, ry = px(60, 82)                                              -- the ribbon
+    bb:paintRect(math.floor(rx), math.floor(ry), math.max(2, math.floor(u(6, nil, true))), math.floor(u(14, nil, true)), Kit.BLACK)
+    for _, y in ipairs({ 40, 49, 58 }) do seg(58, y, 88, y - 5, fine, Kit.MID) end    -- lines of text on the right page, rising with it
+    -- the diagram, all in grey: a panel, fine lines, a dark stone and rings
+    local ax, ay = px(13, 38)
+    bb:paintRect(math.floor(ax), math.floor(ay), math.floor(u(31, nil, true)), math.floor(u(27, nil, true)), Kit.LIGHT)
+    for _, v in ipairs({ 45, 52, 59 }) do seg(13, v, 44, v, fine, Kit.GRAY) end
+    for _, v in ipairs({ 21, 28.5, 36 }) do seg(v, 38, v, 65, fine, Kit.GRAY) end
+    local function stone(x, y, dark)
+        local cx, cy = px(x, y)
+        local r = math.max(2, math.floor(u(4.2, nil, true)))
+        bb:paintCircle(math.floor(cx), math.floor(cy), r, Kit.GRAY)
+        bb:paintCircle(math.floor(cx), math.floor(cy), math.max(1, r - fine), dark and Kit.DARK or Kit.WHITE)
+    end
+    stone(28.5, 52, true); stone(36, 52, false); stone(28.5, 59, false); stone(21, 59, true)
+end
+
+-- A doorway with an arrow going out of it (Elipsa only, so not among NAMES): Exit book, in the menu over a Go book's page
+PICTURES.exit = function(d)
+    local bb, u, w = d.bb, d.u, d.w
+    local function R(x, y, wd, ht) bb:paintRect(math.floor(u(x)), math.floor(u(y, true)), math.max(1, math.floor(u(wd, nil, true))), math.max(1, math.floor(u(ht, nil, true))), Kit.BLACK) end
+    R(10, 12, 6, 76); R(10, 12, 46, 6); R(10, 82, 46, 6); R(50, 12, 6, 24); R(50, 64, 6, 24)      -- the doorway, open at the right
+    line(bb, u(32), u(50, true), u(90), u(50, true), w * 1.3, Kit.BLACK)                           -- the arrow out of it
+    line(bb, u(90), u(50, true), u(68), u(28, true), w * 1.3, Kit.BLACK)
+    line(bb, u(90), u(50, true), u(68), u(72, true), w * 1.3, Kit.BLACK)
+end
+
+-- ---- Candidates for the Go books picture (samples to choose from; the ones not chosen are removed) ----------------------------------------
+local function go_tools(d)
+    local bb, u, w = d.bb, d.u, d.w
+    local size = u(100, nil, true)
+    local T = { bb = bb, u = u, w = w, ow = math.max(2, math.floor(size * 0.035)), fine = math.max(1, math.floor(size * 0.012)) }
+    function T.px(x, y) return u(x), u(y, true) end
+    function T.seg(x0, y0, x1, y1, wd, c) line(bb, u(x0), u(y0, true), u(x1), u(y1, true), wd or T.ow, c or Kit.BLACK) end
+    function T.curve(x0, y0, cx, cy, x1, y1, wd, c)
+        local lx, ly = u(x0), u(y0, true)
+        for k = 1, 28 do
+            local t = k / 28
+            local x = (1 - t) ^ 2 * x0 + 2 * (1 - t) * t * cx + t ^ 2 * x1
+            local y = (1 - t) ^ 2 * y0 + 2 * (1 - t) * t * cy + t ^ 2 * y1
+            local nx, ny = u(x), u(y, true)
+            line(bb, lx, ly, nx, ny, wd or T.ow, c or Kit.BLACK)
+            lx, ly = nx, ny
+        end
+    end
+    function T.R(x, y, wd, ht, c) bb:paintRect(math.floor(u(x)), math.floor(u(y, true)), math.max(1, math.floor(u(wd, nil, true))), math.max(1, math.floor(u(ht, nil, true))), c or Kit.BLACK) end
+    function T.ring(x, y, r, wd, fill) ring(bb, u(x), u(y, true), u(r, nil, true), wd or T.ow, Kit.BLACK, fill or Kit.WHITE) end
+    -- a Go diagram in grey: a panel, fine lines, stones { x, y, "B"|"W", "digit"? } (positions in the icon's units)
+    function T.diagram(x, y, wd, ht, cols, rows, stones, digits)
+        T.R(x, y, wd, ht, Kit.LIGHT)
+        local gx, gy = wd / (cols + 1), ht / (rows + 1)
+        for r = 1, rows do T.R(x, y + r * gy, wd, 0.1, Kit.GRAY); bb:paintRect(math.floor(u(x)), math.floor(u(y + r * gy, true)), math.floor(u(wd, nil, true)), T.fine, Kit.GRAY) end
+        for c = 1, cols do bb:paintRect(math.floor(u(x + c * gx)), math.floor(u(y, true)), T.fine, math.floor(u(ht, nil, true)), Kit.GRAY) end
+        local r = math.max(2, math.floor(math.min(u(gx, nil, true), u(gy, nil, true)) * 0.46))
+        for _, st in ipairs(stones or {}) do
+            local cx, cy = u(x + st[1] * gx), u(y + st[2] * gy, true)
+            bb:paintCircle(math.floor(cx), math.floor(cy), r, Kit.GRAY)
+            bb:paintCircle(math.floor(cx), math.floor(cy), math.max(1, r - T.fine), st[3] == "B" and Kit.DARK or Kit.WHITE)
+            if digits and st[4] and DIGITS[st[4]] then
+                local cell = math.max(1, math.floor(r * 0.3))
+                local x0, y0 = math.floor(cx - cell * 1.5), math.floor(cy - cell * 2.5)
+                for ry, bits in ipairs(DIGITS[st[4]]) do for rx = 1, 3 do
+                    if bits:sub(rx, rx) == "1" then bb:paintRect(x0 + (rx - 1) * cell, y0 + (ry - 1) * cell, cell, cell, st[3] == "B" and Kit.WHITE or Kit.DARK) end
+                end end
+            end
+        end
+    end
+    return T
+end
+local STONES = { { 2, 2, "B" }, { 3, 2, "W" }, { 2, 3, "W" }, { 1, 3, "B" } }
+
+-- A: the open book as it is now (curved pages, grey diagram on the left page)
+PICTURES.gobook_a = function(d) PICTURES.gobook(d) end
+
+-- B: an open book, plainer: two curved pages, the diagram large on the right page, lines of text on the left
+PICTURES.gobook_b = function(d)
+    local t = go_tools(d)
+    for _, m in ipairs({ -1, 1 }) do
+        local function X(x) return 50 + m * x end
+        t.curve(X(0), 30, X(22), 20, X(46), 24, t.ow); t.seg(X(46), 24, X(46), 78, t.ow); t.curve(X(46), 78, X(22), 72, X(0), 84, t.ow)
+    end
+    t.seg(50, 30, 50, 84, t.ow)
+    for _, y in ipairs({ 38, 48, 58, 68 }) do t.seg(13, y, 42, y - 3, t.fine, Kit.MID) end
+    t.diagram(56, 34, 33, 38, 4, 4, { { 2, 2, "B" }, { 3, 2, "W" }, { 2, 3, "W" }, { 1, 3, "B" } })
+end
+
+-- C: a closed book seen from the front, the diagram on its cover
+PICTURES.gobook_c = function(d)
+    local t = go_tools(d)
+    t.R(18, 10, 62, 80, Kit.WHITE); Kit.border(d.bb, d.u(18), d.u(10, true), d.u(62, nil, true), d.u(80, nil, true), t.ow, Kit.BLACK)
+    t.R(18, 10, 9, 80, Kit.BLACK)                                                     -- the spine
+    t.seg(84, 16, 84, 94, t.ow); t.seg(80, 94, 84, 94, t.ow); t.seg(88, 20, 88, 96, t.fine * 2); t.seg(24, 94, 88, 96, t.fine * 2)   -- the pages
+    t.diagram(33, 20, 39, 40, 4, 4, STONES)
+    t.R(35, 68, 36, 4, Kit.GRAY); t.R(35, 78, 24, 4, Kit.MID)                        -- the title
+end
+
+-- D: a scroll laid out flat, a roll at each end, the diagram on the sheet
+PICTURES.gobook_d = function(d)
+    local t = go_tools(d)
+    t.curve(12, 27, 50, 19, 88, 27, t.ow); t.curve(12, 77, 50, 85, 88, 77, t.ow)           -- the sheet's edges, bowed
+    for _, x in ipairs({ 8, 92 }) do                                                    -- the rolls
+        t.R(x - 6, 19, 12, 66, Kit.WHITE)
+        Kit.border(d.bb, d.u(x - 6), d.u(19, true), d.u(12, nil, true), d.u(66, nil, true), t.ow, Kit.BLACK)
+        t.ring(x, 19, 6, t.ow); t.ring(x, 85, 6, t.ow)
+    end
+    t.diagram(22, 32, 56, 40, 6, 4, { { 2, 2, "B" }, { 3, 2, "W" }, { 2, 3, "W" }, { 1, 3, "B" } })
+end
+
+-- E: a hanging scroll, upright: a roller at the top and the bottom, a cord, the diagram on the sheet
+PICTURES.gobook_e = function(d)
+    local t = go_tools(d)
+    t.curve(40, 12, 50, -2, 60, 12, t.fine * 2)                                           -- the cord
+    t.R(26, 12, 48, 7, Kit.BLACK); t.R(26, 84, 48, 7, Kit.BLACK)                             -- the rollers
+    for _, y in ipairs({ 15.5, 87.5 }) do t.ring(22, y, 4.5, t.ow, Kit.WHITE); t.ring(78, y, 4.5, t.ow, Kit.WHITE) end
+    t.seg(31, 19, 31, 84, t.ow); t.seg(69, 19, 69, 84, t.ow)
+    t.diagram(36, 26, 28, 30, 3, 3, { { 2, 2, "B" }, { 3, 2, "W" }, { 1, 3, "W" } })
+    for _, y in ipairs({ 64, 71, 78 }) do t.seg(38, y, 62, y, t.fine, Kit.MID) end
+end
+
+-- F: the classic scroll: a sheet whose top left and bottom right ends curl over
+PICTURES.gobook_f = function(d)
+    local t = go_tools(d)
+    t.seg(30, 30, 30, 70, t.ow); t.seg(76, 24, 76, 64, t.ow)
+    t.curve(30, 70, 40, 84, 52, 76, t.ow); t.curve(52, 76, 60, 70, 76, 64, t.ow)
+    t.ring(24, 24, 10, t.ow); t.ring(24, 24, 4, t.ow)                                      -- the top roll
+    t.seg(24, 14, 70, 14, t.ow); t.curve(70, 14, 82, 14, 76, 24, t.ow)
+    t.ring(82, 76, 10, t.ow); t.ring(82, 76, 4, t.ow)                                      -- the bottom roll
+    t.diagram(36, 30, 34, 30, 3, 3, STONES)
+end
+
+-- G: a flat scroll with the first moves of a game numbered, like a kifu
+PICTURES.gobook_g = function(d)
+    local t = go_tools(d)
+    t.curve(12, 27, 50, 19, 88, 27, t.ow); t.curve(12, 77, 50, 85, 88, 77, t.ow)
+    for _, x in ipairs({ 8, 92 }) do
+        t.R(x - 6, 19, 12, 66, Kit.WHITE)
+        Kit.border(d.bb, d.u(x - 6), d.u(19, true), d.u(12, nil, true), d.u(66, nil, true), t.ow, Kit.BLACK)
+        t.ring(x, 19, 6, t.ow); t.ring(x, 85, 6, t.ow)
+    end
+    t.diagram(22, 32, 56, 40, 6, 4, { { 2, 2, "B", "1" }, { 3, 2, "W", "2" }, { 3, 3, "B", "3" }, { 4, 2, "W", "4" }, { 4, 3, "B", "5" } }, true)
+end
+
+-- H: a rolled scroll tied with a band, the sheet with its diagram showing above it
+PICTURES.gobook_h = function(d)
+    local t = go_tools(d)
+    t.R(24, 10, 52, 42, Kit.WHITE); Kit.border(d.bb, d.u(24), d.u(10, true), d.u(52, nil, true), d.u(42, nil, true), t.ow, Kit.BLACK)   -- the sheet
+    t.diagram(31, 15, 38, 30, 4, 3, { { 2, 2, "B" }, { 3, 2, "W" }, { 2, 3, "W" } })
+    t.R(14, 48, 72, 32, Kit.WHITE); Kit.border(d.bb, d.u(14), d.u(48, true), d.u(72, nil, true), d.u(32, nil, true), t.ow, Kit.BLACK)   -- the roll
+    t.ring(14, 64, 16, t.ow); t.ring(14, 64, 7, t.ow)                                      -- its two ends
+    t.ring(86, 64, 16, t.ow); t.ring(86, 64, 7, t.ow)
+    t.R(46, 48, 7, 32, Kit.BLACK)                                                           -- the band
+end
+
+-- ---- Variations on C (a closed book with the diagram on its cover) ----------------------------------------------------------------------------
+local function cover(t, d, x, y, w, h, spine)                    -- a cover: white, framed, with a black spine strip on the left when asked
+    t.R(x, y, w, h, Kit.WHITE)
+    Kit.border(d.bb, d.u(x), d.u(y, true), d.u(w, nil, true), d.u(h, nil, true), t.ow, Kit.BLACK)
+    if spine then t.R(x, y, spine, h, Kit.BLACK) end
+end
+
+-- C1: a thicker book, three-quarter view: the cover, the block of pages on the right (lines) and under it, a bigger diagram
+PICTURES.gobook_c1 = function(d)
+    local t = go_tools(d)
+    t.seg(80, 12, 90, 18, t.ow); t.seg(90, 18, 90, 90, t.ow); t.seg(90, 90, 80, 92, t.ow)         -- the pages seen from the side
+    for _, y in ipairs({ 28, 38, 48, 58, 68, 78 }) do t.seg(82, y, 89, y + 1, t.fine, Kit.GRAY) end
+    cover(t, d, 14, 12, 66, 80, 8)
+    t.diagram(28, 22, 46, 46, 4, 4, STONES)
+    t.R(30, 76, 40, 4, Kit.GRAY)
+end
+
+-- C2: the cover with a label: the diagram in a frame, the title lines under it, round-cornered
+PICTURES.gobook_c2 = function(d)
+    local t = go_tools(d)
+    cover(t, d, 18, 8, 64, 84, 0)
+    t.R(18, 8, 6, 84, Kit.BLACK)
+    t.R(32, 18, 44, 46, Kit.WHITE); Kit.border(d.bb, d.u(32), d.u(18, true), d.u(44, nil, true), d.u(46, nil, true), t.ow, Kit.BLACK)
+    t.diagram(35, 21, 38, 40, 4, 4, STONES)
+    t.R(36, 72, 36, 5, Kit.DARK); t.R(42, 82, 24, 3, Kit.MID)
+end
+
+-- C3: a bookmark ribbon hanging out from the bottom, the diagram big on the cover
+PICTURES.gobook_c3 = function(d)
+    local t = go_tools(d)
+    cover(t, d, 16, 8, 68, 78, 9)
+    t.diagram(30, 18, 46, 50, 5, 5, { { 2, 2, "B" }, { 3, 2, "W" }, { 2, 3, "W" }, { 1, 3, "B" }, { 4, 4, "B" } })
+    t.R(62, 86, 8, 12, Kit.BLACK)                                                                    -- the ribbon
+    t.seg(62, 98, 66, 93, t.ow, Kit.WHITE); t.seg(70, 98, 66, 93, t.ow, Kit.WHITE)
+end
+
+-- C4: a strap round the book, a diagram on the cover above it
+PICTURES.gobook_c4 = function(d)
+    local t = go_tools(d)
+    cover(t, d, 16, 10, 68, 80, 8)
+    t.diagram(30, 18, 46, 38, 5, 4, STONES)
+    t.R(16, 64, 68, 8, Kit.DARK)                                                                      -- the strap
+    t.R(54, 62, 12, 12, Kit.WHITE); Kit.border(d.bb, d.u(54), d.u(62, true), d.u(12, nil, true), d.u(12, nil, true), t.ow, Kit.BLACK)   -- its buckle
+    t.R(30, 78, 40, 4, Kit.GRAY)
+end
+
+-- C5: two books, the thin one with the diagram lying on a thick one
+PICTURES.gobook_c5 = function(d)
+    local t = go_tools(d)
+    t.R(8, 62, 84, 28, Kit.WHITE); Kit.border(d.bb, d.u(8), d.u(62, true), d.u(84, nil, true), d.u(28, nil, true), t.ow, Kit.BLACK)
+    t.R(8, 62, 8, 28, Kit.BLACK)
+    for _, y in ipairs({ 70, 78 }) do t.seg(22, y, 88, y, t.fine, Kit.GRAY) end
+    cover(t, d, 20, 10, 56, 50, 0)
+    t.R(20, 10, 7, 50, Kit.BLACK)
+    t.diagram(32, 17, 38, 36, 4, 4, STONES)
+end
+
+-- C6: Japanese stitched binding: the stitches run down the left edge, the diagram in a labelled panel
+PICTURES.gobook_c6 = function(d)
+    local t = go_tools(d)
+    cover(t, d, 16, 8, 68, 84, 0)
+    t.seg(26, 8, 26, 92, t.fine * 2, Kit.BLACK)
+    for k = 0, 7 do t.R(21, 16 + k * 10, 10, 3, Kit.BLACK) end                                      -- the stitches
+    t.diagram(38, 16, 38, 44, 4, 5, STONES)
+    t.R(42, 68, 30, 4, Kit.DARK); t.R(42, 77, 22, 4, Kit.MID)
+end
+
+-- C7: a book standing, a little tilted: the cover slanted with its spine and its page edges
+PICTURES.gobook_c7 = function(d)
+    local t = go_tools(d)
+    t.seg(24, 12, 78, 8, t.ow); t.seg(78, 8, 78, 86, t.ow); t.seg(78, 86, 24, 90, t.ow); t.seg(24, 90, 24, 12, t.ow)     -- the cover
+    t.seg(24, 12, 16, 16, t.ow); t.seg(16, 16, 16, 94, t.ow); t.seg(16, 94, 24, 90, t.ow)                                 -- the spine
+    t.R(16, 18, 8, 74, Kit.BLACK)
+    for _, y in ipairs({ 30, 44, 58, 72 }) do t.seg(16, y, 24, y - 3, t.fine * 2, Kit.WHITE) end
+    t.diagram(32, 18, 38, 46, 4, 4, STONES)
+    t.R(34, 72, 34, 4, Kit.GRAY)
+end
+
+-- The Go books picture (C and C3 together): a closed book, a black spine, the pages showing on the right and below, a big grey diagram on the
+-- cover with two lines of title under it, and a ribbon hanging from the bottom
+PICTURES.gobooks = function(d)
+    local t = go_tools(d)
+    local bb, u = d.bb, d.u
+    t.seg(83, 8, 83, 79, t.ow); t.seg(24, 79, 83, 79, t.ow)                                         -- the pages: a line on the right, one underneath (inset from the left)
+    cover(t, d, 14, 4, 66, 72, 9)
+    -- the diagram: fine grey lines on the white cover (no panel), the stones large
+    local xs, ys = { 33, 44, 55, 66 }, { 18, 29, 40, 51, 62 }
+    for _, x in ipairs(xs) do t.seg(x, 10, x, 68, t.fine, Kit.GRAY) end
+    for _, y in ipairs(ys) do t.seg(27, y, 72, y, t.fine, Kit.GRAY) end
+    local r = math.floor(u(5.2, nil, true))
+    for _, st in ipairs({ { 44, 29, "B" }, { 55, 29, "W" }, { 44, 40, "W" }, { 33, 40, "B" }, { 55, 40, "B" } }) do
+        local cx, cy = math.floor(u(st[1])), math.floor(u(st[2], true))
+        bb:paintCircle(cx, cy, r, Kit.GRAY)
+        bb:paintCircle(cx, cy, math.max(1, r - t.fine), st[3] == "B" and Kit.DARK or Kit.WHITE)
+    end
+    t.R(56, 79, 11, 20, Kit.BLACK)                                                                  -- the ribbon, hanging below the book
+    for k = 0, 8 do t.R(61.5 - k * 1.35 / 2, 90 + k, k * 1.35, 1.8, Kit.WHITE) end                  -- with a swallow-tail notch
+end
+
+-- Three dots in a circle (Elipsa only): the Settings page of everything that is not about playing
+PICTURES.more = function(d)
+    local bb, u, w, bg = d.bb, d.u, d.w, d.bg
+    ring(bb, u(50), u(50, true), u(42, nil, true), w, Kit.BLACK, bg)
+    for _, x in ipairs({ 29, 50, 71 }) do bb:paintCircle(math.floor(u(x)), math.floor(u(50, true)), math.floor(u(6.5, nil, true)), Kit.BLACK) end
+end
+
 PICTURES.book = function(d)
     local bb, u, w = d.bb, d.u, d.w
     Kit.border(bb, u(8), u(18, true), u(42, nil, true), u(64, nil, true), w, Kit.BLACK)
@@ -150,6 +490,31 @@ PICTURES.pencil = function(d)      -- the SGF editor
     line(bb, u(14), u(88, true), u(24), u(76, true), w, Kit.BLACK)
     bb:paintCircle(math.floor(u(80)), math.floor(u(20, true)), math.floor(u(9, nil, true)), Kit.BLACK)
     bb:paintRect(math.floor(u(10)), math.floor(u(90, true)), math.floor(u(40, nil, true)), math.max(2, math.floor(w / 2)), Kit.BLACK)
+end
+
+PICTURES.bowl = function(d)        -- a bowl of Go stones (Go Notes): a heap of stones over the rim of a round bowl on a low foot
+    local bb, u, w = d.bb, d.u, d.w
+    local function stone(cx, cy, r)
+        bb:paintCircle(math.floor(u(cx)), math.floor(u(cy, true)), math.floor(u(r + 2.5, nil, true)), Kit.WHITE)
+        bb:paintCircle(math.floor(u(cx)), math.floor(u(cy, true)), math.floor(u(r, nil, true)), Kit.BLACK)
+    end
+    for _, s in ipairs({ { 50, 24, 13 }, { 27, 34, 13 }, { 73, 34, 13 }, { 38, 44, 13 }, { 62, 44, 13 } }) do stone(s[1], s[2], s[3]) end
+    local top, bottom = u(50, true), u(86, true)
+    local cx, half_h = u(50), bottom - top
+    local wide, narrow = u(42, nil, true), u(23, nil, true)
+    local function half(py, inset)                         -- the half width of the bowl at a row (a round belly narrowing to the foot)
+        local t = math.min(1, (py - top) / half_h)
+        return narrow + (wide - narrow) * math.sqrt(math.max(0, 1 - t * t)) - inset
+    end
+    for py = math.floor(top), math.floor(bottom) do        -- black silhouette, then the white inside it
+        local h = half(py, 0)
+        bb:paintRect(math.floor(cx - h), py, math.max(1, math.ceil(2 * h)), 1, Kit.BLACK)
+    end
+    for py = math.floor(top + w), math.floor(bottom - w) do
+        local h = half(py, w)
+        if h > 0 then bb:paintRect(math.floor(cx - h), py, math.max(1, math.ceil(2 * h)), 1, Kit.WHITE) end
+    end
+    bb:paintRect(math.floor(u(32)), math.floor(bottom), math.ceil(u(36, nil, true)), math.max(2, math.floor(w * 1.4)), Kit.BLACK)   -- the foot
 end
 
 PICTURES.players = function(d)     -- two people: a black and a white stone facing each other
@@ -421,7 +786,8 @@ function Icons.tag(bb, id, x, y, size)
     elseif id == "copies" then return Icons.copies(bb, x, y, size)
     elseif id == "favourite" then return Icons.star(bb, x, y, size)
     elseif id == "to-read" then return Icons.ribbon(bb, x, y, size)
-    elseif id == "reference" then return Icons.open_book(bb, x, y, size) end
+    elseif id == "reference" then return Icons.open_book(bb, x, y, size)
+    elseif id == "dgs" then return Icons.draw(bb, "dragon", x, y, size, Kit.WHITE) end
     return Icons.tag_label(bb, x, y, size)
 end
 
@@ -537,7 +903,7 @@ PICTURES.board2d = function(d)
 end
 
 Icons.NAMES = {}
-for name in pairs(PICTURES) do if name ~= "goboard" and name ~= "board2d" and name ~= "localsend" then Icons.NAMES[#Icons.NAMES + 1] = name end end        -- the Elipsa's own: not in the Forma's set
+for name in pairs(PICTURES) do if name ~= "goboard" and name ~= "board2d" and name ~= "localsend" and name ~= "bowl" and name ~= "kifu" and name ~= "more" and name ~= "gobook" and name ~= "exit" and name ~= "gobooks" and not name:find("^gobook_") then Icons.NAMES[#Icons.NAMES + 1] = name end end        -- the Elipsa's own: not in the Forma's set
 table.sort(Icons.NAMES)
 
 function Icons.draw(bb, name, x, y, size, bg, fg)

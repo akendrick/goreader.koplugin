@@ -73,8 +73,25 @@ function Lib.classify(path, Archiver)
     return kind
 end
 
+--[[ Is this prepared copy older than the plugin's way of preparing (Prepare.VERSION)? A copy made before the stamp existed has none, so it
+     counts as old. Reading the stamp is one small entry of the zip. Unreadable: not old (it is left alone). ]]
+function Lib.is_stale(path, Archiver)
+    local ok, stale = pcall(function()
+        local reader = Archiver.Reader:new()
+        if not reader:open(path) then return false end
+        -- KOReader's archive reader only knows an entry once it has gone past it, so walk to the stamp, then read it
+        local data
+        for entry in reader:iterate() do
+            if entry.path == Prepare.VERSION_FILE then data = reader:extractToMemory(Prepare.VERSION_FILE); break end
+        end
+        reader:close()
+        return (tonumber(data and data:match("%d+") or 1) or 1) < Prepare.VERSION
+    end)
+    return ok and stale or false
+end
+
 -- Write a prepared copy of `src` to `dst` (through a temporary file). Returns stats or nil, reason.
-function Lib.prepare(src, dst, Archiver, rename)
+function Lib.prepare(src, dst, Archiver, rename, progress)
     local reader = Archiver.Reader:new()
     if not reader:open(src) then return nil, "cannot read the book" end
     local order = {}
@@ -88,6 +105,7 @@ function Lib.prepare(src, dst, Archiver, rename)
     local mtime = os.time()
     local failed
     local stats = Prepare.book{
+        progress = progress,                      -- progress(done, total): optional, for a bar
         entries = function() return order end,
         read = function(path) return reader:extractToMemory(path) or "" end,
         write_entry = function(path, data)
@@ -101,7 +119,9 @@ function Lib.prepare(src, dst, Archiver, rename)
     writer:close(); reader:close()
     if failed then os.remove(tmp); return nil, "could not write " .. failed end
     if stats.figures == 0 then os.remove(tmp); return nil, "no interactive diagrams found" end
-    local ok = (rename or os.rename)(tmp, dst)
+    local mv = rename or os.rename
+    local ok = mv(tmp, dst)
+    if not ok then os.remove(dst); ok = mv(tmp, dst) end          -- a copy made again replaces the old one (some file systems will not rename over a file)
     if not ok then return nil, "could not save " .. dst end
     return stats
 end
@@ -149,8 +169,12 @@ function Lib.list(opts)
         local file = f.path:match("([^/]+)$")
         local title = Booklist.title(file)
         if c.kind == "prepared" or file:find("(GOReader)", 1, true) then
+            if c.stale == nil then
+                local ok, stale = pcall(Lib.is_stale, f.path, opts.archiver)
+                c.stale = ok and stale or false
+            end
             prepared_by_title[title:lower()] = true
-            out[#out + 1] = { title = title, path = f.path, size = f.size, prepared = true }
+            out[#out + 1] = { title = title, path = f.path, size = f.size, prepared = true, stale = c.stale or nil }
         elseif c.kind == "original" then
             originals[#originals + 1] = { title = title, source = f.path, size = f.size }
         end
@@ -165,6 +189,13 @@ function Lib.list(opts)
                 out[#out + 1] = { title = o.title, path = dst, size = o.size, prepared = false, source = o.source, dst = dst }
             end
         end
+    end
+    -- a copy made by an older GOReader is made again (from the original, when it is there) the next time it is opened
+    local original_of = {}
+    for _, o in ipairs(originals) do original_of[o.title:lower()] = o end
+    for _, e in ipairs(out) do
+        local o = e.stale and original_of[e.title:lower()]
+        if o then e.prepared, e.source, e.dst = false, o.source, e.path end
     end
     table.sort(out, function(a, b)
         if a.title:lower() ~= b.title:lower() then return a.title:lower() < b.title:lower() end

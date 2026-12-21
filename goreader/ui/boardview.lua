@@ -277,6 +277,13 @@ function BoardView.paint(bb, x, y, lay, state, opts)
     -- engine candidates and variation choices: a lettered disc
     local function letter(c, played)
         local sx, sy = BoardView.px(lay, c.col, c.row)
+        if c.hint then                                      -- an engine's better move: a letter in a square, nothing like a stone
+            local h = math.floor(r * 0.8)
+            Kit.fill(bb, x + sx - h, y + sy - h, h * 2, h * 2, board_bg)
+            Kit.border(bb, x + sx - h, y + sy - h, h * 2, h * 2, math.max(3, math.floor(r * 0.14)), Kit.BLACK)
+            Kit.text_centered(bb, x + sx, y + sy, c.label or "?", math.floor(r * 1.2), Kit.BLACK, true)
+            return
+        end
         if c.grey then                                      -- a variation to step into: its letter alone, the grid cleared behind it
             disc(bb, x + sx, y + sy, math.floor(r * 0.85), board_bg)
             Kit.text_centered(bb, x + sx, y + sy, c.label or "?", math.floor(r * 1.5), Kit.BLACK, true)

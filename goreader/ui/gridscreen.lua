@@ -552,8 +552,8 @@ function Grid:onTap(_, ges)
         elseif b.id == "select_cancel" then self:set_selecting(false)
         elseif b.id == "select_delete" then
             if self.on_delete_selected then Kit.safe(function() self.on_delete_selected(self:selected_items()) end) end
-        elseif b.id == "home" then if Topbar.hooks.home then self:_leave(Topbar.hooks.home) end
-        elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_leave(fn) end)
+        elseif b.id == "home" then if Topbar.hooks.home then self:_going(Topbar.hooks.home) end
+        elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_going(fn) end)
         elseif b.id == "header" then if self.on_header then self:_leave(self.on_header) end
         elseif b.id == "prev" then self:goto_page(self.page - 1)
         elseif b.id == "next" then self:goto_page(self.page + 1)
@@ -589,6 +589,13 @@ function Grid:onHold(_, ges)
 end
 
 -- Close this page, then do what was asked (the caller shows the next screen)
+-- Home and the menu: the page is left for somewhere else altogether (`on_leave` lets the app drop what it is still doing)
+function Grid:_going(fn)
+    if self.closed then return end
+    if self.on_leave then Kit.safe(self.on_leave) end
+    self:_leave(fn)
+end
+
 function Grid:_leave(fn)
     if self.closed then return end
     self.closed = true

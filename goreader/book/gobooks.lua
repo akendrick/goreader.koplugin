@@ -46,9 +46,15 @@ local function decode_entities(s)
     return (s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", '"'):gsub("&apos;", "'"):gsub("&amp;", "&"))
 end
 
+-- The same few style strings come up in thousands of shapes: each distinct one is read once (the tables are shared and must not be changed)
+local style_cache, style_cache_n = {}, 0
 local function style_attrs(style)
+    style = style or ""
+    local cached = style_cache[style]
+    if cached then return cached end
     local out = {}
-    for k, v in (style or ""):gmatch("([%w%-]+)%s*:%s*([^;]+)") do out[k] = v:match("^%s*(.-)%s*$") end
+    for k, v in style:gmatch("([%w%-]+)%s*:%s*([^;]+)") do out[k] = v:match("^%s*(.-)%s*$") end
+    if #style < 400 and style_cache_n < 500 then style_cache[style] = out; style_cache_n = style_cache_n + 1 end
     return out
 end
 
@@ -115,6 +121,10 @@ local function parse_defs(svg)
             elseif tag == "path" then
                 defs[a.id] = { kind = "lines", segs = Gobooks.path_segments(a.d or ""), stroke = a.stroke,
                                sw = num(a["stroke-width"], 1) }
+            elseif tag == "polygon" then                 -- the triangle mark: a closed outline
+                local pts = numbers(a.points or "")
+                if #pts >= 4 then pts[#pts + 1] = pts[1]; pts[#pts + 1] = pts[2] end
+                defs[a.id] = { kind = "polyline", points = pts, stroke = a.stroke, sw = num(a["stroke-width"], 1), fill = a.fill }
             end
         end
     end
@@ -122,13 +132,17 @@ local function parse_defs(svg)
 end
 
 -- CSS classes in <style>: .wt { font-size: 18px; fill: white; ... }
+local classes_cache, classes_cache_n = {}, 0
 local function parse_classes(svg)
-    local classes = {}
     local css = svg:match("<style[^>]*>(.-)</style>") or ""
+    local cached = classes_cache[css]
+    if cached then return cached end
+    local classes = {}
     for name, body in css:gmatch("%.([%w_%-]+)%s*{([^}]*)}") do
         local st = style_attrs(body)
         classes[name] = { size = num((st["font-size"] or ""):match("[%d%.]+"), 16), fill = st.fill or "black" }
     end
+    if #css < 2000 and classes_cache_n < 100 then classes_cache[css] = classes; classes_cache_n = classes_cache_n + 1 end
     return classes
 end
 
@@ -190,17 +204,89 @@ function Gobooks.context(xml)
     return { defs = defs, style = style }
 end
 
+--[[ The shapes of two <defs> blocks together: everything in `a`, then what `b` has that `a` has not (by id). A diagram can carry
+     some shapes of its own (the triangle marks) while the stones come from the first diagram of the chapter, so the two have to
+     be added together, not one instead of the other. Either may be nil. ]]
+function Gobooks.merge_defs(a, b)
+    if not a then return b end
+    if not b then return a end
+    local have, out = {}, {}
+    local function take(block)
+        local inner = block:match("<defs>(.-)</defs>") or ""
+        local pos = 1
+        while true do
+            local s, e, tag, attr_text = inner:find("<(%a+)([^>]*)>", pos)
+            if not s then break end
+            local close_s, close_e = inner:find("</" .. tag .. ">", e + 1, true)
+            local stop = (attr_text:sub(-1) == "/") and e or (close_e or e)
+            local id = attrs_of(attr_text).id
+            if not id or not have[id] then
+                if id then have[id] = true end
+                out[#out + 1] = inner:sub(s, stop)
+            end
+            pos = stop + 1
+        end
+    end
+    take(a); take(b)
+    return "<defs>\n" .. table.concat(out, "\n") .. "\n</defs>"
+end
+
+-- The classes of two <style> blocks together, each class once (the rule of `b` wins where both have it). The result must not grow
+-- with every diagram: a chapter of hundreds of diagrams merges hundreds of times.
+function Gobooks.merge_style(a, b)
+    if not a then return b end
+    if not b then return a end
+    local open = a:match("^<style[^>]*>") or "<style>"
+    local order, rule = {}, {}
+    local function take(block)
+        for name, body in (block:match("<style[^>]*>(.-)</style>") or ""):gmatch("%.([%w_%-]+)%s*({[^}]*})") do
+            if not rule[name] then order[#order + 1] = name end
+            rule[name] = body
+        end
+    end
+    take(a); take(b)
+    local out = {}
+    for _, name in ipairs(order) do out[#out + 1] = "." .. name .. " " .. rule[name] end
+    return open .. table.concat(out, "\n") .. "</style>"
+end
+
+--[[ Put the chapter's shapes and styles into a diagram that lacks some of them: a diagram with no <defs> gets the chapter's; one
+     with a few of its own (and not the stones) gets the rest added. ]]
 function Gobooks.inject(xml, ctx)
     if not ctx then return xml end
-    local has_defs = xml:find("<defs>", 1, true) ~= nil
-    local has_style = xml:find("<style", 1, true) ~= nil
-    local add = {}
-    if not has_defs and ctx.defs then add[#add + 1] = ctx.defs end
-    if not has_style and ctx.style then add[#add + 1] = ctx.style end
-    if #add == 0 then return xml end
+    local own_defs = xml:match("<defs>.-</defs>")
+    local own_style = xml:match("<style[^>]*>.-</style>")
+    -- a diagram that has all it needs is left exactly as it is
+    local missing = false
+    if ctx.defs then
+        if not own_defs then missing = true
+        else          -- only the shapes it uses and has not got
+            for id in ctx.defs:gmatch('id="([^"]+)"') do
+                if not own_defs:find('id="' .. id .. '"', 1, true) and (xml:find('href="#' .. id .. '"', 1, true)) then missing = true end
+            end
+        end
+    end
+    if ctx.style then
+        if not own_style then missing = true
+        else
+            for name in ctx.style:gmatch("%.([%w_%-]+)%s*{") do
+                if not own_style:find("." .. name, 1, true) and xml:find('class="' .. name .. '"', 1, true) then missing = true end
+            end
+        end
+    end
+    if not missing then return xml end
+    local defs = own_defs and Gobooks.merge_defs(own_defs, ctx.defs) or ctx.defs
+    local style = own_style and Gobooks.merge_style(ctx.style, own_style) or ctx.style
     local s, e = xml:find("<svg[^>]*>")
     if not s then return xml end
-    return xml:sub(1, e) .. "\n" .. table.concat(add, "\n") .. xml:sub(e + 1)
+    local head, rest = xml:sub(1, e), xml:sub(e + 1)
+    if own_defs then rest = rest:gsub("<defs>.-</defs>", function() return "" end, 1) end
+    if own_style then rest = rest:gsub("<style[^>]*>.-</style>", function() return "" end, 1) end
+    local add = {}
+    if defs then add[#add + 1] = defs end
+    if style then add[#add + 1] = style end
+    if #add == 0 then return xml end
+    return head .. "\n" .. table.concat(add, "\n") .. rest
 end
 
 --[[ Parse one `<div class="fig ...">` (or just its <svg>) into a spec. Returns
@@ -492,8 +578,11 @@ Gobooks.FONT_STACK = "Noto Sans, DejaVu Sans, Helvetica, Arial, sans-serif"
 function Gobooks.static_svg(spec, frame)
     local d = Diagram.new(spec)
     frame = frame or spec.frame0
+    -- the width and height are what the book's own style would have set: some books' style sheets make a diagram as wide as its
+    -- figure (Attacking and Defending Moyos), others say nothing and the picture would come out at 456 pixels, small on a page
+    -- (Master Play: the Style of Takemiya), so the picture asks for the width itself
     local out = { string.format(
-        '<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 %s %s" width="%s" height="%s">',
+        '<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 %s %s" width="%s" height="%s" style="width:100%%;height:auto;max-width:100%%">',
         fmt(spec.width), fmt(spec.height), fmt(spec.width), fmt(spec.height)) }
     for _, o in ipairs(d:ops(frame)) do
         if o.op == "line" then

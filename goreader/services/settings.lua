@@ -70,6 +70,9 @@ Settings.SCHEMA = {
     -- optional parts of GOReader, off until turned on in Settings > Optional features
     ["features.dgs"]     = { default = false, check = is_bool },
     ["features.joseki"]  = { default = false, check = is_bool },
+    ["books.corner_on"]  = { default = true,  check = is_bool },   -- the hot corner in a Go book (Elipsa): a small board that opens the menu
+    ["books.corner"]     = { default = "top_right", check = enum("top_right", "top_left", "bottom_right", "bottom_left") },
+    ["view.side_move"]   = { default = true,  check = is_bool },   -- a tap at the side of a board steps one move (saved games, Go book replays: Elipsa)
     ["books.open_in_goreader"] = { default = true, check = is_bool },   -- an interactive Go book opens in GOReader from anywhere in KOReader
     ["ogs.muted"]        = { default = {},       check = name_list },
     ["zen.hidden"]       = { default = {},       check = name_list },   -- home tiles left off GOReader's ZenOS widget, by name

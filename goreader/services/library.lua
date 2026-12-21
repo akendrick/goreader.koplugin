@@ -75,11 +75,15 @@ end
 
 --[[ Read every game's header. Returns the number of games. Unreadable files
      are listed in self.errors, not fatal. ]]
-function Library:scan()
+function Library:scan(opts)
     self.entries, self.errors = {}, {}
+    local hide = opts and opts.hide                       -- hide(file_name) -> true: this game is not listed (it is shown elsewhere)
     for _, f in ipairs(self.storage:list_games()) do
-        local text, err = self.storage:read(f.path)
-        if not text then
+        local text, err
+        if not (hide and hide(f.name)) then text, err = self.storage:read(f.path) end
+        if hide and hide(f.name) then
+            -- not listed
+        elseif not text then
             self.errors[#self.errors + 1] = f.name .. ": " .. tostring(err)
         elseif not text:match("^%s*%(%s*;") then
             self.errors[#self.errors + 1] = f.name .. ": not an SGF file"

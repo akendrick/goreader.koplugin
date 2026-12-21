@@ -128,7 +128,10 @@ end
 App.storage = AppBase.storage
 
 function App:store()
-    if not self._store then self._store = DgsStore.new{ storage = self:storage() } end
+    if not self._store then
+        local tags = require("goreader.services.gametags").new(self:storage())     -- every game kept here gets the "dgs" tag
+        self._store = DgsStore.new{ storage = self:storage(), tags = tags }
+    end
     return self._store
 end
 
@@ -137,6 +140,11 @@ end
      If the download fails but an older saved copy exists, that is used (second result "stale"). ]]
 function App:game_sgf(client, row, force)
     local gid, move_id, opp = row.game.id, row.game.move_id, row.opponent
+    if client.offline then                                  -- no connection: the game as last saved, or nothing
+        local text = self:store():read_local(opp, gid)
+        if text then return text, "saved" end
+        return nil, "not saved on this reader yet: connect to Wi-Fi to download it"
+    end
     if not force then
         local text = self:store():lookup(gid, move_id, opp)
         if text then return text, "saved" end
@@ -171,20 +179,82 @@ function App:_drop_grid()
     if old and not old.closed then old.closed = true; UIManager:close(old); UIManager:setDirty(nil, "full") end
 end
 
+--[[ Your games. On the Elipsa they open at once from what was saved the last time (no connection needed: look at a game, play lines
+     out), and then, if the reader is not online, ask whether to connect to bring them up to date; online, they are brought up to
+     date straight away. The first time, with nothing saved yet, it signs in and loads them as before. The Forma always goes online. ]]
+--[[ Whatever DGS is still doing when the reader leaves it (waiting for Wi-Fi, signing in, loading the games) must not bring its page back
+     over the page they went to: every visit has a number, leaving makes the number out of date, and the late work checks it. ]]
+function App:_abandon() self.visit = (self.visit or 0) + 1 end
+
 function App:open(up)
     up = up or function() self:go_home() end
+    self.visit = (self.visit or 0) + 1                          -- a new visit
     local up_plain = up
-    up = function() self:_drop_grid(); up_plain() end           -- leaving without a new page: the old one goes too
+    up = function() self:_abandon(); self:_drop_grid(); up_plain() end           -- leaving without a new page: the old one goes too
+    if not large() then return self:open_online(up, false) end
+    Env.safe("dgs tags", function() self:store():tag_existing() end)
+    local games = self:store():load_games()
+    if not games then
+        if self:store():has_list() then return self:open_online(up, false) end          -- a list was kept and it is empty: ask DGS
+        return self:first_open(up)
+    end
+    self.offline = true
+    local ok, err = pcall(function() self:show_grid(self:_offline_client(), games, up) end)
+    if not ok then
+        Env.log("warn", "offline game grid failed: " .. tostring(err))
+        self.offline = false
+        return self:open_online(up, false)
+    end
+    self:offer_update(up)
+end
+
+--[[ The first time DGS is opened on this reader there is no list of games to show: say so, and ask about connecting. Not now leaves DGS
+     (there is nothing to look at). After the first load the games are kept, and DGS opens from them with no connection. ]]
+function App:first_open(up)
+    Env.choice_dialog("Dragon Go Server\nThis is the first time DGS is opened on this reader, so your games have to be loaded before they"
+        .. " can be viewed. After that they open without a connection.\nConnect to Wi-Fi and load them now?", {
+        { "yes", "Connect and load" }, { "no", "Not now" } }, function(choice)
+        if choice == "yes" then self:open_online(up, false) else up() end
+    end, function() up() end)
+end
+
+-- What stands in for a signed-in client when there is no connection: it knows who you are, nothing more
+function App:_offline_client()
+    return { offline = true, userid = Env.settings():get("dgs.user") or "", is_logged_in = function() return false end }
+end
+
+-- Online already: bring the games up to date; not online: ask first (No leaves the games as they were saved)
+function App:offer_update(up)
+    local visit = self.visit
+    if Env.is_online() then return self:open_online(up, true) end
+    Env.choice_dialog("Dragon Go Server\nYou are not connected, so your games are shown as they were last saved. You can look at them"
+        .. " and play lines out.\nConnect to Wi-Fi to bring them up to date?", {
+        { "yes", "Connect" }, { "no", "Stay offline" } }, function(choice)
+        if choice == "yes" and self.visit == visit then self:open_online(up, true) end        -- not if the reader has gone elsewhere
+    end)
+end
+
+--[[ Sign in and load the running games from Dragon Go Server, then show them. `keep`: a page of games is already showing (the saved
+     ones, or the ones before a reload): when something goes wrong it stays, with a message, instead of leaving DGS. ]]
+function App:open_online(up, keep)
+    up = up or function() self:go_home() end
+    local fail = keep and function() end or up
+    local visit = self.visit
+    local function gone() return self.visit ~= visit end                    -- the reader left DGS while this was under way
     self:with_client(function(client, why)
+        if gone() then return end
         if not client then
             if why ~= "cancelled" then Env.info("Could not sign in to Dragon Go Server (" .. tostring(why) .. ").") end
-            up()
+            fail()
             return
         end
         Env.with_progress("Loading your games…", function()
             local games, err = retrying(client, function() return client:running_games() end)
-            if not games then Env.info("Could not load your games (" .. tostring(err) .. ")."); up(); return end
-            if #games == 0 then Env.info("You have no running games on Dragon Go Server."); up(); return end
+            if gone() then return end
+            if not games then Env.info("Could not load your games (" .. tostring(err) .. ")."); fail(); return end
+            Env.safe("keep the game list", function() self:store():save_games(games, client.userid) end)
+            if #games == 0 then Env.info("You have no running games on Dragon Go Server."); self.offline = false; up(); return end
+            self.offline = false
             local ok, err = pcall(function() self:show_grid(client, games, up) end)
             if not ok then
                 Env.log("warn", "game grid failed: " .. tostring(err))
@@ -192,6 +262,15 @@ function App:open(up)
             end
         end)
     end)
+end
+
+-- Back from a game (or another page) to the games: the saved ones again when offline, else up to date
+function App:reopen(up)
+    if self.offline then
+        local games = self:store():load_games()
+        if games then return self:show_grid(self:_offline_client(), games, up) end
+    end
+    return self:open_online(up, true)
 end
 
 -- Your games as rows: the game, your colour, whether it is your move, the opponent's name
@@ -264,19 +343,20 @@ function App:show_grid(client, games, up)
         } or {}
         screen = GridScreen:new{
             per_page = view.per_page, borders = view.borders, checker = view.checker, buttons = view.buttons, on_view = view.on_view,
-            title = string.format(large() and "DGS  ·  %d to move" or "Dragon Go Server  ·  %d to move", turn_count), items = items,
+            title = string.format(large() and (client.offline and "DGS  ·  offline  ·  %d to move" or "DGS  ·  %d to move") or "Dragon Go Server  ·  %d to move", turn_count), items = items,
             on_select = function(item)
-                Env.safe("open game", function() self:open_game(client, item.row, function() self:open(up) end) end)
+                Env.safe("open game", function() self:open_game(client, item.row, function() self:reopen(up) end) end)
             end,
-            header_button = "+",
-            on_header = function()
+            header_button = (not client.offline) and "+" or nil,          -- joining a game needs a connection
+            on_header = (not client.offline) and function()
                 self:waiting_room(client, function() self:show_grid(client, games, up) end,
-                    function() self:open(up) end)                       -- after joining: your games, loaded again
-            end,
+                    function() self:open_online(up, true) end)           -- after joining: your games, loaded again
+            end or nil,
             on_list = function() self:show_list(client, games, up) end,
-            on_reload = function() self.reload_all = true; self:open(up) end,
+            on_reload = function() self.reload_all = true; self:open_online(up, true) end,
             stay_on_reload = large(),                                 -- the Elipsa: DGS stays on the screen while it reloads
             on_close = up,
+            on_leave = function() self:_abandon() end,                     -- Home or the menu: whatever is still loading is dropped
         }
         UIManager:show(screen)
         local old = self.grid_screen
@@ -299,7 +379,7 @@ function App:show_list(client, games, up)
         covers_fullscreen = true, is_borderless = true, is_popout = false, title_multilines = true,
         onMenuSelect = function(_, item)
             UIManager:close(menu)
-            Env.safe("open game", function() self:open_game(client, item, function() self:open(up) end) end)
+            Env.safe("open game", function() self:open_game(client, item, function() self:reopen(up) end) end)
         end,
         close_callback = function() UIManager:close(menu); up() end,
     }
@@ -440,8 +520,8 @@ function App:open_game(client, row, back)
     Env.with_progress("Loading the game…", function()
         local sgf, err = self:game_sgf(client, row)
         if not sgf then Env.info("Could not load the game (" .. tostring(err) .. ")."); back(); return end
-        -- Nothing for you to do here: open it as a replay of the game
-        if not row.my_turn then return self:open_replay(row, sgf, back, client) end
+        -- Nothing for you to do here (or no connection to send a move with): open it as a replay of the game
+        if not row.my_turn or client.offline then return self:open_replay(row, sgf, back, client) end
         local game, gerr = DGSGame.new{ sgf = sgf, my_color = row.my_color, gid = gid,
                                         move_id = row.game.move_id, opponent = row.opponent }
         if not game then Env.info("Cannot show this game: " .. tostring(gerr)); return end
@@ -636,12 +716,12 @@ function App:open_replay(row, sgf, back, client)
     local screen
     local ctl = ReviewController.new{
         model = model, title = row.opponent .. "  ·  replay", back_button = large(),
-        chat = client and function() self:chat(client, row, false) end or nil,
+        chat = (client and not client.offline) and function() self:chat(client, row, false) end or nil,
         edit_note = function(initial, cb)
             Env.text_dialog("Note for move " .. model:state().move_number, initial, "Save note", cb, true)
         end,
         -- a game waiting for the opponent: PLAY OUT to think ahead (the Elipsa)
-        try_moves = (large() and row.game and row.game.id and not row.my_turn) and function()
+        try_moves = (large() and row.game and row.game.id and (not row.my_turn or (client and client.offline))) and function()
             self:think_ahead(row, sgf, function() if screen and not screen.closed then screen:update() end end)
         end or nil,
         -- notes added to a replayed DGS game are kept in the saved-games library
@@ -650,7 +730,13 @@ function App:open_replay(row, sgf, back, client)
         end,
     }
     ctl.on_change = function() if screen then screen:update() end end
-    screen = GameScreen:new{ controller = ctl, on_close = function() back() end }
+    if large() then                                  -- the Elipsa: the same screen as Saved games (tree or commentary, one row of buttons)
+        screen = require("goreader.ui.reviewscreen"):new{ controller = ctl, on_close = function() back() end,
+            choose = function(title, choices, cb) Env.choice_dialog(title, choices, cb) end,
+            show_text = function(title, text) Env.show_text(title, text) end }
+    else
+        screen = GameScreen:new{ controller = ctl, on_close = function() back() end }
+    end
     UIManager:show(screen)
     UIManager:setDirty(nil, "full")
 end

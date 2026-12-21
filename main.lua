@@ -50,9 +50,11 @@ function GOReader:init()
     if self.ui.document and self.ui.link then self:_hook_links() end
     if self.ui.document and large_layout() and self:_is_listed_book() then self:_add_note_button() end
     if self:_is_go_book() then
-        if not large_layout() then              -- the Elipsa leaves a Go book the way it leaves any book
+        if not large_layout() then
             self:_register_exit_zone()
             self:_install_corner_intercept()
+        else                                    -- the Elipsa leaves a Go book the way it leaves any book; a small book in a corner opens the menu
+            Env.safe("go book corner", function() self:_install_hot_corner() end)
         end
     elseif not self.ui.document then
         self:_run_pending()
@@ -99,6 +101,30 @@ function GOReader:_install_corner_intercept()
         return original(this, ev, ...)
     end
     logger.info("GOReader: exit corner installed")
+end
+
+--[[ The hot corner of a Go book (Elipsa): a small book in a corner (Settings > Go book corner) whose tap opens GOReader's menu over the
+     page (its last tile, Exit book, closes the book and comes back to KOReader's own main page). Tiles open their screens over the book and come back to it; "Go books" closes the book first (a reader cannot open a second
+     book while one is open). ]]
+function GOReader:_install_hot_corner()
+    local Screen = require("device").screen
+    local Kit = require("goreader.ui.kit")
+    local Icons = require("goreader.ui.icons")
+    local MenuTiles = require("goreader.ui.menutiles")
+    local plugin = self
+    local ok = require("goreader.book.hotcorner").install{
+        ui = self.ui, Screen = Screen, Kit = Kit, mm = Kit.mm, logger = logger,
+        settings = function() return Env.settings() end,
+        draw = function(bb, x, y, size) Icons.draw(bb, "gobook", x, y, size, Kit.WHITE) end,
+        open_menu = function()
+            local now = os.time()
+            if plugin.corner_menu_at and now - plugin.corner_menu_at < 1 then return end      -- one tap, one menu
+            plugin.corner_menu_at = now
+            local items = plugin:_menu_tiles(function() end, function() plugin:leaveBook("books") end, function() plugin:leaveBook("manager") end)
+            if #items > 0 then UIManager:show(MenuTiles:new{ items = items }) end
+        end,
+    }
+    logger.info("GOReader: go book corner " .. (ok and "installed" or "not available"))
 end
 
 function GOReader:onGOReaderExitBook()
@@ -157,7 +183,7 @@ function GOReader:leaveBook(what)
         UIManager:broadcastEvent(Event:new("Exit"))
         return
     end
-    Env.pending = what
+    Env.pending = (what ~= "manager") and what or nil          -- "manager": just close the book, to KOReader's own main page
     if self.ui.onHome then self.ui:onHome() else self.ui:onClose() end
 end
 
@@ -357,7 +383,7 @@ function GOReader:onFigureTapped(url, lnk)
             end)
         end
     end
-    UIManager:show(DiagramView:new{ spec = spec, top = top, easy_close = large_layout(), on_note = on_note })
+    UIManager:show(DiagramView:new{ spec = spec, top = top, easy_close = large_layout(), on_note = on_note }, large_layout() and "partial" or nil)
     return true
 end
 
@@ -372,6 +398,7 @@ function GOReader:_install_open_redirect()
     require("goreader.book.open_redirect").install{
         ReaderUI = ReaderUI, Env = Env, root = Env.ROOT, books_dir = Booklist.DEFAULT_DIR,
         lfs = require("libs/libkoreader-lfs"), archiver = require("ffi/archiver"),
+        library_roots = { require("goreader.services.paths").base(), Booklist.DROP_DIR }, logger = logger,
         UIManager = UIManager, InfoMessage = InfoMessage, enabled = function() return Env.open_go_books_on() end }
 end
 
@@ -435,7 +462,13 @@ function GOReader:_saved_books()
             if b.dst then
                 local a = lfs.attributes(b.dst)
                 if a and a.mode == "file" then                       -- prepared since the list was made
+                    local source = b.source
                     b.prepared, b.path, b.size, b.source = true, b.dst, a.size, nil
+                    -- made by an older GOReader (diagrams missing their stones): made again from the original, if it is still there
+                    local sa = source and lfs.attributes(source)
+                    local ok, archiver = pcall(require, "ffi/archiver")
+                    local stale = ok and require("goreader.book.library_books").is_stale(b.dst, archiver)
+                    if stale and sa and sa.mode == "file" then b.prepared, b.source, b.path = false, source, source end
                 end
             end
             local where = b.prepared and b.path or (b.source or b.path)
@@ -455,11 +488,11 @@ end
 -- Open a book; an original is prepared first (a copy is written, the original is never changed)
 function GOReader:openBookEntry(book)
     if book.prepared then return self:openBook(book.path) end
-    Env.with_progress(_("Preparing the book for interactive diagrams…\nThis happens once."), function()
+    Env.with_progress(_("Preparing the book…\nThis happens once."), function(progress)
         local lfs = require("libs/libkoreader-lfs")
         lfs.mkdir(Env.ROOT)
         lfs.mkdir(Booklist.DEFAULT_DIR)
-        local stats, why = require("goreader.book.library_books").prepare(book.source, book.dst, require("ffi/archiver"))
+        local stats, why = require("goreader.book.library_books").prepare(book.source, book.dst, require("ffi/archiver"), nil, progress)
         if not stats then
             UIManager:show(InfoMessage:new{ text = _("Could not prepare this book: ") .. tostring(why) })
             return
@@ -638,6 +671,42 @@ function GOReader:_apps()
     return self.apps
 end
 
+--[[ Settings. The Forma keeps its one flat page (its screens are frozen). The Elipsa has two pages: Game play (what the board
+     and the games do) and More (the ZenOS widget, sign-ins, the connection test, Go books, receiving games), beside Wi-Fi, Optional features and the Go book corner. ]]
+function GOReader:_settings_tree(apps)
+    local function leaf(text, icon, what, run, extra)
+        local n = { text = text, icon = icon, what = what, run = run }
+        for k, v in pairs(extra or {}) do n[k] = v end
+        return n
+    end
+    local zen = leaf("ZenOS widget", "gear", "zenos widget", function(up) up(); self:choose_zen_items() end,
+        { only_if = function() return require("goreader.app.zen").register_hook() ~= nil end })      -- only with ZenOS installed: what GOReader's widget on its Home shows
+    local wifi = leaf("Wi-Fi", "wifi", "wi-fi", function(up) up(); Env.show_wifi_networks() end)
+    local refresh = leaf("Screen refresh", "refresh", "screen refresh", function(up) up(); Env.set_refresh_every() end)
+    local coords = leaf("Board coordinates", "coordinates", "board coordinates", function(up) up(); Env.set_coordinates() end)
+    local pause = leaf("Button pause", "pause", "button pause", function(up) up(); Env.set_button_pause() end)
+    local quick = leaf("Quick messages", "chat", "quick messages", function(up) apps.quick:open(up) end)
+    local forget = leaf("Forget sign-ins", "lock", "forget sign-ins", function(up) up(); Env.forget_logins() end)
+    local features = leaf("Optional features", "switch", "optional features", function(up) up(); Env.set_features() end)
+    local awake = leaf("Keep awake", "sun", "keep awake", function(up) up(); Env.set_keep_awake() end)
+    local test = leaf("Connection test", "check", "ogs test", function(up) apps.ogs:connection_test(up) end)
+    local books = leaf("Use GOReader for all Go Books", "book", "open go books", function(up) up(); Env.set_open_go_books() end)
+    local corner = leaf("Go book corner", "gobook", "go book corner", function(up) up(); Env.set_hot_corner() end, { large_only = true })
+    local side = leaf("Board-side moves", "play", "board-side moves", function(up) up(); Env.set_side_move() end, { large_only = true })
+    if not large_layout() then
+        return { zen, wifi, refresh, coords, pause, quick, forget, features, awake, test, books, corner, side }
+    end
+    -- the LocalSend plugin's receiver (games sent from a phone go to the import folder): only when the plugin is there; a tap
+    -- switches it on (and, while it is on, offers to switch it off)
+    local receive = leaf("Receive games", "localsend", "receive games", function(up) self:toggleLocalSend() end,
+        { only_if = function() return self:_localsend() ~= nil end })
+    return {
+        { text = "Game play", icon = "play", children = { coords, side, awake, quick, refresh, pause } },
+        { text = "More", icon = "more", children = { zen, forget, test, books, receive } },
+        wifi, features, corner,
+    }
+end
+
 --[[ Everything GOReader can do, as a tree: the home tiles, the second-level tiles and the
      KOReader menu all come from this. A leaf has run(up): `up` brings the screen it was
      opened from back, so every exit goes up exactly one level. A node has children. ]]
@@ -656,18 +725,9 @@ function GOReader:_tree()
             { text = "Chat", icon = "chat", what = "ogs chat", run = function(up) apps.ogs:listen_room(nil, up) end },
         } },
         { text = large_layout() and "DGS" or "Dragon Go Server", icon = large_layout() and "board2d" or "dragon", what = "dragon go server", feature = "features.dgs", run = function(up) apps.dgs:open(up) end },
-        { text = "Saved games", icon = "document", what = "saved games", run = function(up) apps.review:open_library(up) end },
-        { text = "Go books", icon = "book", what = "books", run = function(up) self:showBookList(up) end },
-        { text = "Go Notes", icon = "pencil", what = "go notes", large_only = true, run = function(up) apps.notes:open(up) end },
-        -- the LocalSend plugin's receiver (games sent from a phone go to the import folder): its mark in the header, only when
-        -- the plugin is there; a black box with its name while it is receiving
-        { text = "Receive games", icon = "localsend", what = "receive games", large_only = true, header = true,
-          only_if = function() return self:_localsend() ~= nil end,
-          state = function()
-              local ls = self:_localsend()
-              return { chip = { text = "LocalSend", active = ls ~= nil and ls:isRunning() and true or false } }
-          end,
-          run = function(up) self:toggleLocalSend() end },
+        { text = large_layout() and "KIFU" or "Saved games", icon = large_layout() and "kifu" or "document", what = "saved games", run = function(up) apps.review:open_library(up) end },
+        { text = "Go books", icon = large_layout() and "gobooks" or "book", what = "books", run = function(up) self:showBookList(up) end },
+        { text = "Go Notes", icon = "bowl", what = "go notes", large_only = true, run = function(up) apps.notes:open(up) end },
         -- Wi-Fi in the header: black when it is on, light gray when it is off; a tap switches it
         { text = "Wi-Fi switch", icon = "wifi", what = "wi-fi switch", large_only = true, header = true, header_only = true,
           state = function() return { tint = (not Env.wifi_on()) and "light" or nil } end,
@@ -675,22 +735,7 @@ function GOReader:_tree()
         { text = "Joseki", icon = "corner", what = "joseki", feature = "features.joseki", run = function(up) apps.joseki:open(up) end },
         -- shelved for now (the code is kept): set shelved = false to bring the tile back
         { text = "Go problems", icon = "puzzle", what = "problems", shelved = true, run = function(up) apps.problems:open(up) end },
-        { text = "Settings", icon = "gear", header = true, children = {
-            -- only with ZenOS installed: what GOReader's widget on its Home shows
-            { text = "ZenOS widget", icon = "gear", what = "zenos widget",
-              only_if = function() return require("goreader.app.zen").register_hook() ~= nil end,
-              run = function(up) up(); self:choose_zen_items() end },
-            { text = "Wi-Fi", icon = "wifi", what = "wi-fi", run = function(up) up(); Env.show_wifi_networks() end },
-            { text = "Screen refresh", icon = "refresh", what = "screen refresh", run = function(up) up(); Env.set_refresh_every() end },
-            { text = "Board coordinates", icon = "coordinates", what = "board coordinates", run = function(up) up(); Env.set_coordinates() end },
-            { text = "Button pause", icon = "pause", what = "button pause", run = function(up) up(); Env.set_button_pause() end },
-            { text = "Quick messages", icon = "chat", what = "quick messages", run = function(up) apps.quick:open(up) end },
-            { text = "Forget sign-ins", icon = "lock", what = "forget sign-ins", run = function(up) up(); Env.forget_logins() end },
-            { text = "Optional features", icon = "switch", what = "optional features", run = function(up) up(); Env.set_features() end },
-            { text = "Keep awake", icon = "sun", what = "keep awake", run = function(up) up(); Env.set_keep_awake() end },
-            { text = "Connection test", icon = "check", what = "ogs test", run = function(up) apps.ogs:connection_test(up) end },
-            { text = "Open Go books here", icon = "book", what = "open go books", run = function(up) up(); Env.set_open_go_books() end },
-        } },
+        { text = "Settings", icon = "gear", header = true, children = self:_settings_tree(apps) },
     }
 end
 
@@ -910,8 +955,9 @@ end
 
 -- The tiles of the menu at the top right of a page: what the home screen has, with its pictures. Receive games is a switch,
 -- so it is thrown without leaving the page.
-function GOReader:_menu_tiles()
+function GOReader:_menu_tiles(up, books, exit_book)
     local function home() self:showHome() end
+    up = up or home
     local function walk(nodes)
         local out = {}
         for _, n in ipairs(nodes) do
@@ -919,14 +965,18 @@ function GOReader:_menu_tiles()
                 if n.children then
                     out[#out + 1] = { label = n.text, icon = n.icon, children = walk(n.children) }
                 else
-                    out[#out + 1] = { label = n.text, icon = n.icon, stay = n.header or nil,
-                                      run = function() Env.safe(n.what, function() n.run(home) end) end }
+                    local run = function() Env.safe(n.what, function() n.run(up) end) end
+                    if books and n.what == "books" then run = books end          -- in a book: close it, then the list
+                    out[#out + 1] = { label = n.text, icon = n.icon, stay = n.header or nil, run = run }
                 end
             end
         end
         return out
     end
-    return walk(self:_tree())
+    local out = walk(self:_tree())
+    -- in a book: Exit book at the end closes the book and comes back to KOReader's own main page
+    if exit_book then out[#out + 1] = { label = _("Exit book"), icon = "exit", run = exit_book } end
+    return out
 end
 
 -- Every place that can be gone to from any page: Home, then the leaves of the tree (not the settings)

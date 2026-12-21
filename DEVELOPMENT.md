@@ -51,11 +51,10 @@ Require as `require("goreader.core.game")` etc. Coordinates everywhere:
 ## On the reader
 
 GOReader opens from KOReader's main menu (first entry) and shows a 4x4 grid of tiles. Play
-(SGF editor, vs Player, vs Computer), OGS (Play, Watch, Chat), Dragon Go Server, Saved games,
+(SGF editor, vs Player, vs Computer), OGS (Play, Watch, Chat), Dragon Go Server, Saved games (**KIFU** on the Elipsa),
 Go books, Joseki and Settings. Every exit goes up one level.
 
-On a Kobo Elipsa 2E a larger layout is used (`app/device_profile.lua`): icon strips, Settings, Wi-Fi and LocalSend ("Receive
-games") in the home header, Go Notes, up to 30 saved games a page, and in a Dragon Go Server game a bottom row of start, back,
+On a Kobo Elipsa 2E a larger layout is used (`app/device_profile.lua`): icon strips, Settings and Wi-Fi in the home header, Go Notes, up to 30 saved games a page, and in a Dragon Go Server game a bottom row of start, back,
 replay the last 5, pass or resign, chat, forward and latest. With ZenOS installed there is a widget for its Home page
 (**Settings > ZenOS widget** chooses what is on it, and on the Handbook plugin's slim "GOReader + Handbook" strip, if installed).
 
@@ -79,7 +78,11 @@ play-out board.
 
 **Go books open in GOReader from anywhere.** An interactive Go book opened from the file browser, ZenOS or the history is prepared the
 first time (a copy is written next to the other prepared books; your original is never changed) and opens with its live diagrams. Books
-that are not Go books, prepared copies, and anything opened with "Open with" are left alone. Settings > "Open Go books here" turns it off.
+that are not Go books, prepared copies, and anything opened with "Open with" are left alone. Settings > "Use GOReader for all Go Books" turns it off.
+
+**Go book corner** (Elipsa): a Go book open in GOReader shows a small open book with a Go diagram in one corner of each page (top right to begin with; Settings >
+Go book corner picks another corner or turns it off). A tap on it opens GOReader's menu over the page (its last tile, Exit book, closes the book and returns to KOReader's main page): Play, OGS, Settings and the rest, without
+closing the book. Not shown in other books.
 
 **Go books** (Elipsa): the page of books shows upright covers (about 1 to 1.45), the title below each (two lines if it needs them),
 then the author (if you gave one) and the file size, and a picture for each tag the book has (a star = favourite, a ribbon = to read,
@@ -116,7 +119,10 @@ only deletes; **Choose another one to keep** changes which. Both ask first and c
 for every such game at once. **Sort by > Same game together** and Copies behind the funnel show them side by side. The View pop-up has **Sort by** (recently added, player, AI
 review first, played out first, a tag first, game date, name, most moves) and **Show only** (the same ticks, for the list).
 
-Settings (second-level tiles; values in `.goreader/settings.json`):
+Settings (second-level tiles; values in `.goreader/settings.json`). On the Elipsa they are on two pages: **Game play** (Board coordinates,
+Board-side moves, Keep awake, Quick messages, Screen refresh, Button pause) and **More** (ZenOS widget, Forget sign-ins, Connection test, Use GOReader
+for all Go Books, **Receive games** (LocalSend, with the plugin)), beside Wi-Fi, Optional features and Go book corner. A tap on an empty point of a KIFU
+game asks "Log variations and play it out?"; Yes plays the move into the game's tree (also MORE > Play it out).
 
 * **Wi-Fi** opens the network list.
 * **Played-out lines are always saved** (there is no switch; it was Settings > Auto-save variations in 0.2.4-beta): every line tried in

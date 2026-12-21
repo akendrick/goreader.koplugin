@@ -20,6 +20,8 @@ local Gobooks = require("goreader.book.gobooks")
 local Prepare = {}
 
 Prepare.SCHEME = "goreader://fig/"
+Prepare.VERSION = 3        -- 2: stones kept when a diagram has shapes of its own; 3: the pictures are as wide as their figure (a copy with an older stamp is made again)
+Prepare.VERSION_FILE = "META-INF/goreader/VERSION"
 Prepare.SIDE_DIR = "META-INF/goreader/"
 local SEP = "\n<!--GOREADER-FIG %d-->\n"
 
@@ -52,8 +54,10 @@ function Prepare.chapter(text, key, ctx)
 
     local out, side, last, count = {}, {}, 1, 0
     for _, fig in ipairs(figs) do
-        local own = Gobooks.context(fig.xml)                -- keep what earlier diagrams defined, add or replace what this one defines
-        if own then ctx = { defs = own.defs or (ctx and ctx.defs), style = own.style or (ctx and ctx.style) } end
+        local own = Gobooks.context(fig.xml)                -- keep what earlier diagrams defined and add what this one defines (the stones may be
+        if own then                                         -- in the first diagram, the triangle marks in a later one: both are needed)
+            ctx = { defs = Gobooks.merge_defs(ctx and ctx.defs, own.defs), style = Gobooks.merge_style(ctx and ctx.style, own.style) }
+        end
         local xml = Gobooks.inject(fig.xml, ctx)
         local spec = Gobooks.parse_figure(xml)
         out[#out + 1] = text:sub(last, fig.first - 1)
@@ -96,7 +100,9 @@ end
 function Prepare.book(io)
     local stats = { chapters = 0, figures = 0 }
     local ctx
-    for _, path in ipairs(io.entries()) do
+    local entries = io.entries()
+    for i, path in ipairs(entries) do
+        if io.progress then io.progress(i - 1, #entries) end
         local data = io.read(path)
         local handled = false
         if path:lower():match("%.x?html?$") and not path:find("^META%-INF/") then
@@ -111,6 +117,8 @@ function Prepare.book(io)
         end
         if not handled then io.write_entry(path, data, true) end
     end
+    if io.progress then io.progress(#entries, #entries) end
+    if stats.figures > 0 then io.write_entry(Prepare.VERSION_FILE, tostring(Prepare.VERSION)) end     -- last: "mimetype" has to stay the first entry
     return stats
 end
 

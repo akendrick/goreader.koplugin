@@ -52,13 +52,14 @@ end
 
 --[[ Where everything goes, relative to the widget's top-left.
      input: sw, sh (screen), spec, top (preferred y), pad, button_h ]]
-function DiagramView.layout(sw, sh, spec, top, pad, button_h)
+function DiagramView.layout(sw, sh, spec, top, pad, button_h, side)
     pad = pad or 16
+    side = side or 0                                    -- a strip each side of the board for a chevron that steps back / forward (the Elipsa)
     button_h = button_h or 72
     local caption_h = (spec.caption and spec.caption ~= "") and 44 or 0
     local slider_h = (spec.kind == "replay") and 48 or 0
     local width = sw
-    local board_w = width - 2 * pad
+    local board_w = width - 2 * pad - 2 * side
     local scale = board_w / spec.width
     local board_h = math.floor(spec.height * scale)
     -- keep the board within about 62% of the screen height
@@ -72,7 +73,7 @@ function DiagramView.layout(sw, sh, spec, top, pad, button_h)
     local y = top and math.max(0, math.min(top, sh - height)) or math.floor((sh - height) / 2)
     local bx = math.floor((width - board_w) / 2)
     local r = {
-        x = 0, y = y, w = width, h = height, scale = scale,
+        x = 0, y = y, w = width, h = height, scale = scale, side = side,
         caption = { x = pad, y = pad, w = width - 2 * pad, h = caption_h },
         board = { x = bx, y = pad + caption_h, w = board_w, h = board_h },
     }
@@ -111,7 +112,12 @@ function DiagramView:init()
     self.diagram = Gobooks.Diagram.new(spec)
     if spec.kind == "replay" then self.diagram:to_start() end    -- the book's tap starts from move 0
     self.sw, self.sh = Screen:getWidth(), Screen:getHeight()
-    self.lay = DiagramView.layout(self.sw, self.sh, spec, self.top, Screen:scaleBySize(8), Screen:scaleBySize(36))
+    local side = 0
+    if spec.kind == "replay" and require("goreader.app.device_profile").large() then
+        local ok, Env = pcall(require, "goreader.app.env")
+        if not ok or Env.side_move_on() then side = Screen:scaleBySize(14) end             -- Settings > Board-side moves
+    end
+    self.lay = DiagramView.layout(self.sw, self.sh, spec, self.top, Screen:scaleBySize(8), Screen:scaleBySize(36), side)
     self.dimen = Geom:new{ x = 0, y = self.lay.y, w = self.lay.w, h = self.lay.h }
     local range = self.dimen
     if self.easy_close then range = Geom:new{ x = 0, y = 0, w = self.sw, h = self.sh } end
@@ -227,6 +233,22 @@ function DiagramView:_paint_controls(bb, x, y)
     end
 end
 
+-- Light grey chevrons at the sides of a replay diagram (the Elipsa): a tap on that side steps back or forward one move
+function DiagramView:_paint_sides(bb, x, oy)
+    local lay = self.lay
+    if (lay.side or 0) <= 0 or self.spec.kind ~= "replay" then return end
+    local Topbar = require("goreader.ui.topbar")
+    local g = math.min(lay.board.x - 4, math.floor(lay.side * 0.8))
+    if g < 10 then return end
+    local cy = oy + lay.board.y + math.floor((lay.board.h - g) / 2)
+    local grey = Blitbuffer.Color8(0xAA)
+    if self.diagram.frame > 0 then Topbar.glyph(bb, "chevron_left", x + math.floor((lay.board.x - g) / 2), cy, g, grey) end
+    if self.diagram.frame < self.diagram:max() then
+        local rx = lay.board.x + lay.board.w
+        Topbar.glyph(bb, "chevron_right", x + rx + math.floor((lay.w - rx - g) / 2), cy, g, grey)
+    end
+end
+
 function DiagramView:paintTo(bb, x, y)
     self.dimen.x, self.dimen.y = x, self.lay.y
     local lay = self.lay
@@ -237,13 +259,28 @@ function DiagramView:paintTo(bb, x, y)
         text_centered(bb, x + lay.w / 2, oy + lay.caption.y + lay.caption.h / 2, self.spec.caption, 32, C_DARK)
     end
     self:_paint_diagram(bb, x + lay.board.x, oy + lay.board.y)
+    self:_paint_sides(bb, x, oy)
     self:_paint_controls(bb, x, oy)
 end
 
 -- -- actions ---------------------------------------------------------------
 
+--[[ How a change is drawn. The Forma: the fast "ui" refresh, as always. The Elipsa (large layout): a full-size board changes
+     many stones at once, and the fast refresh leaves parts of the board half drawn, so it asks for "partial" (a better picture)
+     and, every Nth change (Settings > Game play > Screen refresh, 10 to begin with; 0 = never), a flashing refresh of the board
+     to clear the ghosts. ]]
+function DiagramView.refresh_mode(self)
+    if not require("goreader.app.device_profile").large() then return "ui" end
+    local n = 10
+    local ok, v = pcall(function() return require("goreader.app.env").settings():get("view.ogs_refresh_every") end)
+    if ok and type(v) == "number" then n = v end
+    self._changes = (self._changes or 0) + 1
+    if n >= 1 and self._changes >= n then self._changes = 0; return "full" end
+    return "partial"
+end
+
 function DiagramView:refresh(region)
-    UIManager:setDirty(self, "ui", region or self.dimen)
+    UIManager:setDirty(self, DiagramView.refresh_mode(self), region or self.dimen)
 end
 
 function DiagramView:_board_region()
@@ -322,6 +359,11 @@ function DiagramView:onTap(_, ges)
     local lay = self.lay
     local rel_y = p.y - lay.y
     if self.easy_close and (rel_y < 0 or rel_y >= lay.h) then return self:close() end        -- outside the diagram
+    -- the side of a replay diagram (the Elipsa): one move back or forward
+    if (lay.side or 0) > 0 and self.spec.kind == "replay" and rel_y >= lay.board.y and rel_y < lay.board.y + lay.board.h
+       and (p.x < lay.board.x or p.x >= lay.board.x + lay.board.w) then
+        return self:do_button(p.x < lay.board.x and "prev" or "next")
+    end
     -- board
     if p.x >= lay.board.x and p.x < lay.board.x + lay.board.w and rel_y >= lay.board.y and rel_y < lay.board.y + lay.board.h then
         if self.spec.kind == "quiz" then self:do_board_tap(p.x, p.y) end
@@ -361,7 +403,7 @@ function DiagramView:onClose() return self:close() end
 function DiagramView:close()
     self:stop_autoplay()
     UIManager:close(self)
-    UIManager:setDirty("all", "ui")             -- repaint the page under us
+    UIManager:setDirty("all", require("goreader.app.device_profile").large() and "partial" or "ui")      -- repaint the page under us
     if self.on_close then safe(self.on_close) end
     return true
 end

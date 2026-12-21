@@ -37,6 +37,18 @@ function App:my_names()
     local s = Env.settings()
     return { s:get("dgs.user") or "", s:get("ogs.user") or "" }
 end
+--[[ The Dragon Go Server games that are running now are shown in DGS, not in Saved games (the same file serves both: it is listed here
+     again once the game has finished, when DGS no longer lists it). Which are running is what DGS last said (the kept list of games). ]]
+function App:active_dgs_filter()
+    local ok, games = pcall(function() return require("goreader.core.dgs_store").new{ storage = self:storage() }:load_games() end)
+    if not (ok and games) then return nil end
+    local active = {}
+    for _, g in ipairs(games) do active[tostring(g.id)] = true end
+    return function(name)
+        local gid = name:match("^dgs%-.*%-(%d+)%.[sS][gG][fF]$")
+        return gid ~= nil and active[gid] == true
+    end
+end
 function App:new_library() return Library.new{ storage = self:storage(), tags = self:tags() } end
 function App:page_options()
     return { sort = Env.settings():get("library.sort"), filter = self.filter, me = self:my_names(), only = self:selected_marks() }
@@ -102,7 +114,7 @@ function App:load_page(up, keep_empty)
     storage:ensure()
     local moved = storage:import_dropped()
     local lib = self:new_library()
-    lib:scan()
+    lib:scan{ hide = self:active_dgs_filter() }
     self._lib = lib                                           -- what the copies menus look at
     local page = lib:page(1, 1000, self:page_options())
     if #page.items == 0 then
@@ -146,7 +158,7 @@ function App:open_library(up)
     local delete = self.delete_mode and not large
     local function title_for(n)
         local only = self:selected_labels()
-        return delete and "Tap a game to DELETE it" or (n .. " saved games" .. (self.filter ~= "" and ("  \194\183  \"" .. self.filter .. "\"") or "")
+        return delete and "Tap a game to DELETE it" or (n .. (large and " KIFU" or " saved games") .. (self.filter ~= "" and ("  \194\183  \"" .. self.filter .. "\"") or "")
             .. (only ~= "" and ("  \194\183  with: " .. only) or "")
             .. (moved > 0 and ("  \194\183  " .. moved .. " imported") or ""))
     end
@@ -250,7 +262,7 @@ function App:open_list(up)
     local per_page = large and Env.settings():get("library.list_per_page") or Env.settings():get("view.games_per_page")
     local menu
     menu = Menu:new{
-        title = (self.delete_mode and "Tap a game to DELETE it" or ((#page.items) .. " saved games")) .. (self.filter ~= "" and ("  ·  \"" .. self.filter .. "\"") or "")
+        title = (self.delete_mode and "Tap a game to DELETE it" or ((#page.items) .. (large and " KIFU" or " saved games"))) .. (self.filter ~= "" and ("  ·  \"" .. self.filter .. "\"") or "")
             .. (moved > 0 and ("  ·  " .. moved .. " imported") or ""),
         item_table = items, items_per_page = per_page,
         covers_fullscreen = true, is_borderless = true, is_popout = false, title_multilines = false,
@@ -605,8 +617,9 @@ function App:open_game(entry, back)
     model:go_to_start_position()                  -- latest move, or move 40 for a finished game
     local large = require("goreader.app.device_profile").large()
     -- an analysed game gets its own screen on the Elipsa: errors, score and a graph of the game
-    local analysed = large and (model:has_analysis() or require("goreader.core.analysis").is_sensei(game))
-    local Kind = analysed and require("goreader.ui.analysis_controller") or Controller
+    -- (an analysed game used to have a screen of its own; on the Elipsa the analysis is now the third panel of the one screen, after
+    -- the tree and the commentary)
+    local Kind = Controller
     local ctl = Kind.new{
         model = model, title = entry.title,
         edit_note = function(initial, cb)
@@ -632,14 +645,17 @@ function App:open_game(entry, back)
     }
     local screen
     ctl.on_change = function() if screen then screen:update() end end
-    local View = analysed and require("goreader.ui.analysisview") or GameScreen
-    screen = View:new{ controller = ctl, on_close = function() back() end }
+    -- the Elipsa: an analysed game has its own screen; any other opens on the newer one (tree or commentary, one row of buttons)
+    local View = (large and require("goreader.ui.reviewscreen")) or GameScreen
+    screen = View:new{ controller = ctl, on_close = function() back() end,
+                       choose = function(title, choices, cb) Env.choice_dialog(title, choices, cb) end,
+                       show_text = function(title, text) Env.show_text(title, text) end }
     UIManager:show(screen)
     UIManager:setDirty(nil, "full")
 end
 
 function App:menu_items()
-    return { text = "Saved games", callback = function() Env.safe("saved games", function() self:open_library() end) end }
+    return { text = require("goreader.app.device_profile").large() and "KIFU" or "Saved games", callback = function() Env.safe("saved games", function() self:open_library() end) end }
 end
 
 return App

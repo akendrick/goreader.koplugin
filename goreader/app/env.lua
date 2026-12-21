@@ -72,14 +72,40 @@ function Env.when_online(fn)
     end
 end
 
--- Show a working message, then run fn on the next tick so the message paints first
+-- Is there a connection now? (false when KOReader cannot say)
+function Env.is_online()
+    local ok, NetworkMgr = pcall(require, "ui/network/manager")
+    if not (ok and NetworkMgr and NetworkMgr.isOnline) then return false end
+    local called, online = pcall(NetworkMgr.isOnline, NetworkMgr)
+    return called and online == true
+end
+
+--[[ Show a working message, then run fn on the next tick so the message paints first. fn is given a function, progress(done, total), to call as
+     the work goes on: the message then becomes a box with a bar and a percentage (redrawn at most every half second and every 5 per
+     cent, since each redraw costs on e-ink). A job that never calls it just keeps the message. ]]
 function Env.with_progress(text, fn)
-    local info = InfoMessage:new{ text = text }
-    UIManager:show(info)
+    local shown = InfoMessage:new{ text = text }
+    UIManager:show(shown)
+    local box
+    local last_pct, last_at = -100, -1
+    local function progress(done, total)
+        if not total or total <= 0 then return end
+        local pct = math.floor(100 * done / total)
+        local now = (Env.clock or os.clock)()
+        if pct < 100 and (pct - last_pct < 5 or now - last_at < 0.5) then return end
+        last_pct, last_at = pct, now
+        if not box then
+            box = require("goreader.ui.progressbox"):new{ text = text }
+            UIManager:close(shown)
+            shown = box
+            UIManager:show(box)
+        end
+        box:set(done / total)
+    end
     UIManager:scheduleIn(0.2, function()
         Env.safe(text, function()
-            local ok, err = xpcall(fn, function(e) return debug.traceback(tostring(e), 2) end)
-            UIManager:close(info)
+            local ok, err = xpcall(function() return fn(progress) end, function(e) return debug.traceback(tostring(e), 2) end)
+            UIManager:close(shown)
             if not ok then error(err, 0) end
         end)
     end)
@@ -353,13 +379,62 @@ end
 function Env.set_open_go_books()
     local s = Env.settings()
     local on = Env.open_go_books_on()
-    Env.choice_dialog("Open Go books in GOReader\nNow: " .. (on and "ON" or "OFF")
+    Env.choice_dialog("Use GOReader for all Go Books\nNow: " .. (on and "ON" or "OFF")
         .. "\nOn: an interactive Go book opens in GOReader (with its live diagrams) from the file browser, ZenOS and the history too."
-        .. "\nThe first time, a copy is prepared; your original is never changed.", {
+        .. "\nNotice: each book you open is checked once, by looking inside it for Go diagrams, and a Go book gets a prepared copy the first"
+        .. " time. Those first opens can take longer; the answer is remembered. Your original is never changed, and game files (SGF) are not scanned.", {
         { "on", "On" }, { "off", "Off" }, { "cancel", "Cancel" } }, function(choice)
         if choice ~= "on" and choice ~= "off" then return end
         s:set("books.open_in_goreader", choice == "on"); s:save()
         Env.info("Go books " .. (choice == "on" and "open in GOReader." or "open like any other book."), 2)
+    end)
+end
+
+--[[ Moving by a tap at the side of the board (the Elipsa: saved games and the replay diagrams of Go books): a light grey chevron at each side, a
+     tap there steps one move. On to begin with; off gives the board that room back. ]]
+function Env.side_move_on()
+    local ok, v = pcall(function() return Env.settings():get("view.side_move") end)
+    return not ok or v ~= false
+end
+
+function Env.set_side_move()
+    local s = Env.settings()
+    local on = Env.side_move_on()
+    Env.choice_dialog("Board-side moves\nNow: " .. (on and "ON" or "OFF")
+        .. "\nOn: a light grey chevron at each side of the board; a tap there steps one move back or forward."
+        .. "\nOff: no chevrons, and the board is a little wider.", {
+        { "on", "On" }, { "off", "Off" }, { "cancel", "Cancel" } }, function(choice)
+        if choice ~= "on" and choice ~= "off" then return end
+        s:set("view.side_move", choice == "on"); s:save()
+        Env.info("Board-side moves are " .. (choice == "on" and "on." or "off."), 2)
+    end)
+end
+
+--[[ The hot corner of a Go book (the Elipsa): a small Go board in one corner that opens GOReader's menu. On or off, and which corner
+     (top right to begin with). The book that is open shows a change at once. ]]
+function Env.set_hot_corner()
+    local HotCorner = require("goreader.book.hotcorner")
+    local s = Env.settings()
+    local on = s:get("books.corner_on") ~= false
+    local current = s:get("books.corner")
+    local choices = {}
+    for _, c in ipairs(HotCorner.CORNERS) do
+        choices[#choices + 1] = { c, HotCorner.NAMES[c] .. ((on and c == current) and "  (now)" or "") }
+    end
+    choices[#choices + 1] = { "off", on and "Turn off" or "Turn off  (now)" }
+    choices[#choices + 1] = { "cancel", "Cancel" }
+    Env.choice_dialog("Go book corner\nNow: " .. (on and (HotCorner.NAMES[current] or "Top right") or "OFF")
+        .. "\nA small Go board in that corner of a Go book. Tap it for GOReader's menu: Play, OGS, Settings and the rest,"
+        .. " without closing the book.", choices, function(choice)
+        if choice == "cancel" or choice == nil then return end
+        if choice == "off" then
+            s:set("books.corner_on", false)
+        else
+            s:set("books.corner", choice); s:set("books.corner_on", true)
+        end
+        s:save()
+        UIManager:setDirty("all", "ui")                              -- the book under the dialog is drawn again, with or without the board
+        Env.info(choice == "off" and "The Go book corner is off." or ("The Go book corner is " .. HotCorner.NAMES[choice]:lower() .. "."), 2)
     end)
 end
 

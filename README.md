@@ -1,10 +1,10 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.6-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.7-beta.**
 
 > **BETA WARNING.** This is beta software. It is tested on a Kobo Elipsa 2E and a Kobo Forma and on a desktop test set, and on
 > nothing else. Expect rough edges, and keep a copy of your saved games (the `.goreader` and `GOReader` folders) before you
-> update. It changes how KOReader opens Go books (see *Go books* below); **Settings > Open Go books here** turns that off.
+> update. It changes how KOReader opens Go books (see *Go books* below); **Settings > Use GOReader for all Go Books** turns that off.
 > Please report problems at https://github.com/akendrick/goreader.koplugin/issues.
 
 Mainly a Go playing and recording app, with online play on OGS and an interactive Go book reader.
@@ -24,8 +24,8 @@ A home screen of tiles (open it from KOReader's main menu, first entry: **GORead
   * **Chat**: read a chat room.
 * **Saved games**: thumbnails of your games (about move 40, players and result), with a review screen: variations, comments, your own notes. On the Elipsa each game shows marks (AI review, lines played out, commented game, pro game, your own tags); press and hold for the details and the tags; filter by tag from the funnel icon; tick several games and delete them together; sort by player, AI review, played out or a tag.
   On the Kobo Elipsa 2E: up to 30 games a page (six across, five down), the players' names over each board with the final score under it, sorting (recently
-  added, analysed games first, game date, name, most moves), a compact list, and swipes to turn pages. **Receive games** takes
-  games sent from a phone with the LocalSend plugin (its mark is in the header when that plugin is installed).
+  added, analysed games first, game date, name, most moves), a compact list, and swipes to turn pages. **Receive games** (Settings > More) takes
+  games sent from a phone with the LocalSend plugin. The Elipsa calls this page KIFU.
 * **Go books**: interactive diagrams in Go books (see below), shown as a grid of covers.
 * **Try moves** (Dragon Go Server on the Kobo Elipsa 2E): play out as many lines as you like before choosing your move.
   A tall bar goes back to your move. The lines are lettered (A, B, C) and shown as a tree you can zoom (pinch) and move (two
@@ -53,7 +53,8 @@ takes a while and later opens are quick. In a book, tap the top-right corner, or
 Open a Go book from KOReader's file browser, its history or ZenOS and it opens here, with its diagrams live: there is no folder
 to copy books into, and nothing is moved. Prepared copies are kept in a hidden folder (`.goreader/books`). The Go books page lists
 what GOReader has found. If a scan finds none, it says which folders it looked in and how many EPUB files it saw in each.
-Settings > Open Go books here turns the automatic opening off.
+Settings > Use GOReader for all Go Books turns the automatic opening off.
+On a large screen (Kobo Elipsa 2E), a Go book open in GOReader shows a small open book with a Go diagram in a corner of each page; a tap on it opens GOReader's menu over the page. Settings > Go book corner chooses the corner or turns it off. With it on, each book you open is checked once by looking inside it for Go diagrams, and a Go book gets a prepared copy the first time, so those first opens can take longer (the answer is remembered; game files are not scanned).
 
 ## Install
 

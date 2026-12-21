@@ -206,14 +206,23 @@ function NoteView:paintTo(bb, x, y)
     local function hit(id, rx, ry, rw, rh) self.rects[#self.rects + 1] = { id = id, x = rx, y = ry, w = rw, h = rh } end
     Kit.fill(bb, x, y, sw, sh, Kit.WHITE)
 
-    Kit.text_left(bb, x + pad, y + head / 2, "\226\128\185 Back", Kit.dp(20), Kit.BLACK, true)
-    hit("back", x, y, Kit.dp(90), head)
-    Kit.text_centered(bb, x + sw / 2, y + head / 2, "Go Note", Kit.dp(20), Kit.BLACK, true)
-    if e.book.path then
-        Kit.text_right(bb, x + sw - pad, y + head / 2, "Open book", Kit.dp(20), Kit.BLACK, true)
-        hit("book", x + sw - Kit.dp(120), y, Kit.dp(120), head)
+    if require("goreader.app.device_profile").large() then
+        -- the Elipsa: GOReader's own top bar, Back and Home, the board menu in the corner with the X beside it, Open book as an icon
+        local Topbar = require("goreader.ui.topbar")
+        head = Topbar.height()
+        local strip = Topbar.paint(bb, x, y, sw, { title = "Go Note", back = true, home = true, goto_menu = true, close = true,
+            icons = e.book.path and { { id = "book", glyph = "openbook" } } or nil })
+        for _, r in ipairs(strip) do self.rects[#self.rects + 1] = r end
+    else
+        Kit.text_left(bb, x + pad, y + head / 2, "\226\128\185 Back", Kit.dp(20), Kit.BLACK, true)
+        hit("back", x, y, Kit.dp(90), head)
+        Kit.text_centered(bb, x + sw / 2, y + head / 2, "Go Note", Kit.dp(20), Kit.BLACK, true)
+        if e.book.path then
+            Kit.text_right(bb, x + sw - pad, y + head / 2, "Open book", Kit.dp(20), Kit.BLACK, true)
+            hit("book", x + sw - Kit.dp(120), y, Kit.dp(120), head)
+        end
+        Kit.fill(bb, x, y + head - 2, sw, 2, Kit.BLACK)
     end
-    Kit.fill(bb, x, y + head - 2, sw, 2, Kit.BLACK)
 
     local cy = y + head + pad
     local function para(text, size, color, max_lines, bold)
@@ -301,7 +310,15 @@ function NoteView:do_action(id)
     local e = self.entry
     self.message = nil
     if id ~= "save" and id ~= "expand" and id ~= "d_prev" and id ~= "d_next" then self.just_saved = false end
-    if id == "back" then return self:close()
+    if id == "back" or id == "close" then return self:close()
+    elseif id == "home" then
+        local Topbar = require("goreader.ui.topbar")
+        Topbar.leave(self, function() if Topbar.hooks.home then Topbar.hooks.home() end end)
+        return true
+    elseif id == "goto" then
+        local Topbar = require("goreader.ui.topbar")
+        Topbar.goto_menu(function(fn) Topbar.leave(self, fn) end)
+        return true
     elseif id == "save" then
         if Notebook.is_empty(e) and not e.id then self.message = "Nothing to save yet."
         else

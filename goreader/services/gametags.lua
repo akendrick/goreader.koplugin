@@ -18,6 +18,7 @@ Tags.BUILT_IN = {
     { id = "ai-review", label = "AI review" },
     { id = "commented", label = "Commented game" },
     { id = "pro", label = "Pro game" },
+    { id = "dgs", label = "DGS" },          -- put on every Dragon Go Server game kept in Saved games, so they can be found together
 }
 -- The tags that come with the Go books
 Tags.BOOK_BUILT_IN = {
@@ -30,7 +31,7 @@ Tags.PLAYED = { id = "played", label = "Played out" }
 
 -- "no-ai-review" is not a tag to choose: it is kept on a game the engine has looked at when the reader switched its AI review mark off
 Tags.NO_AI = "no-ai-review"
-local RESERVED = { ["ai-review"] = true, commented = true, pro = true, played = true, copies = true, ["no-ai-review"] = true }
+local RESERVED = { ["ai-review"] = true, commented = true, pro = true, dgs = true, played = true, copies = true, ["no-ai-review"] = true }
 
 --[[ opts: file (default "game_tags.json": the Go books keep theirs in "book_tags.json"), built_in (the tags that come with it) ]]
 function Tags.new(storage, opts)
@@ -39,8 +40,12 @@ function Tags.new(storage, opts)
                           built_in = opts.built_in or Tags.BUILT_IN }, Tags)
 end
 
+-- Read again when another copy of this object (the reader of Saved games, the Dragon Go Server pages) has written the file since
+function Tags:_stamp() return self.storage.mtime and self.storage:mtime(self.path) or 0 end
+
 function Tags:_load()
-    if self.data then return self.data end
+    if self.data and self.stamp == self:_stamp() then return self.data end
+    self.stamp = self:_stamp()
     local text = self.storage.read and self.storage:read(self.path)
     local ok, t = pcall(json.decode, text or "")
     local data = (ok and type(t) == "table") and t or {}
@@ -53,6 +58,7 @@ end
 function Tags:_save()
     if not self.storage.write then return nil, "no storage" end
     local ok, err = self.storage:write(self.path, json.encode(self.data))
+    self.stamp = self:_stamp()
     return ok, err
 end
 

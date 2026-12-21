@@ -142,15 +142,15 @@ function App:open(up)
     if not ok then Env.info("The notes could not be read:\n" .. tostring(notes)); return up() end
     local got, marks = pcall(Highlights.collect, self.books() or {}, read_book)
     if not got then marks = {} end
-    local Menu = require("ui/widget/menu")
+    local ListScreen = require("goreader.ui.listscreen")
     local menu
     local function again() self:open(up) end
-    menu = Menu:new{
+    menu = ListScreen:new{
         title = "Go Notes", item_table = App.rows(notes, marks, self.mode),
-        covers_fullscreen = true, is_borderless = true, is_popout = false, title_multilines = false,
         onMenuSelect = function(_, item)
             local a = item.action
             if not a then return end
+            menu.closed = true
             UIManager:close(menu)
             if a[1] == "mode" then
                 for i, m in ipairs(MODES) do if m == self.mode then self.mode = MODES[i % #MODES + 1]; break end end
@@ -165,7 +165,7 @@ function App:open(up)
                 self:open_mark(a[2], again)
             end
         end,
-        close_callback = function() UIManager:close(menu); up() end,
+        close_callback = function() up() end,
     }
     UIManager:show(menu)
 end

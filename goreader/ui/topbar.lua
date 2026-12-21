@@ -100,6 +100,7 @@ end
 GLYPHS.err_prev = function(g) g.line(32, 26, 10, 50); g.line(10, 50, 32, 74); g.rect(62, 18, 11, 40); g.disc(67.5, 74, 7) end
 GLYPHS.err_next = function(g) g.rect(27, 18, 11, 40); g.disc(32.5, 74, 7); g.line(68, 26, 90, 50); g.line(90, 50, 68, 74) end
 GLYPHS.play = function(g) g.tri(26, 12, 26, 88, 86, 50) end
+GLYPHS.pause = function(g) g.rect(26, 16, 15, 68); g.rect(59, 16, 15, 68) end
 GLYPHS.flag = function(g)                          -- a pennant on a pole
     g.rect(20, 10, 8, 82); g.tri(28, 14, 86, 34, 28, 54)
 end
@@ -115,6 +116,20 @@ GLYPHS.list = function(g)
 end
 GLYPHS.menu = function(g)
     for _, y in ipairs({ 26, 50, 74 }) do g.rect(16, y - 4, 68, 8) end
+end
+GLYPHS.boardmenu = function(g)                      -- the menu: a small Go board with a black and a white stone (the Go book corner's picture)
+    g.frame(8, 8, 84, 84)
+    g.rect(8, 36, 84, 4); g.rect(8, 64, 84, 4); g.rect(36, 8, 4, 84); g.rect(64, 8, 4, 84)
+    g.disc(38, 38, 15)
+    g.disc(66, 66, 15); g.disc(66, 66, 10, Kit.WHITE)
+end
+GLYPHS.openbook = function(g)                     -- an open book (Open book)
+    g.frame(8, 22, 84, 58); g.rect(48, 22, 4, 58)
+    g.rect(16, 38, 24, 4); g.rect(16, 54, 24, 4); g.rect(60, 38, 24, 4); g.rect(60, 54, 24, 4)
+end
+GLYPHS.notepad = function(g)                      -- a page with lines of writing (the note on this move)
+    g.frame(18, 10, 64, 80)
+    g.rect(30, 30, 40, 4); g.rect(30, 46, 40, 4); g.rect(30, 62, 26, 4)
 end
 GLYPHS.grid = function(g)
     for _, p in ipairs({ { 14, 14 }, { 54, 14 }, { 14, 54 }, { 54, 54 } }) do g.frame(p[1], p[2], 32, 32) end
@@ -224,7 +239,7 @@ function Topbar.height(mm) return (mm or Kit.mm)(14) end
 
 -- A bare icon (no box round it) centred in the box x, y, w, h; a greyed icon is a disabled one. A badge is a small
 -- number at its top right corner (unread messages).
-function Topbar.icon(bb, glyph, x, y, w, h, enabled, badge, on)
+function Topbar.icon(bb, glyph, x, y, w, h, enabled, badge, on, caption)
     local ink = (enabled == false) and Kit.MID or Kit.BLACK
     if on then                                                       -- a switched-on toggle: a frame round it
         local fs = math.min(w, h) - 2 * Kit.mm(1)
@@ -232,7 +247,12 @@ function Topbar.icon(bb, glyph, x, y, w, h, enabled, badge, on)
     end
     local g = math.floor(math.min(w, h) * 0.74)
     local gx, gy = x + math.floor((w - g) / 2), y + math.floor((h - g) / 2)
+    if caption then                                                  -- a word under the picture: the picture is a little smaller, higher
+        g = math.floor(math.min(w, h) * 0.64)
+        gx, gy = x + math.floor((w - g) / 2), y + Kit.mm(0.8)
+    end
     Topbar.glyph(bb, glyph, gx, gy, g, ink)
+    if caption then Kit.text_centered(bb, x + w / 2, y + h - Kit.mm(2.4), caption, Kit.mm(3.4), ink, true) end
     if badge then
         local px = Kit.mm(3.6)
         local tw = Kit.text_width(bb, badge, px, true)
@@ -317,8 +337,11 @@ function Topbar.paint(bb, x, y, w, spec)
         put(item.id, item.glyph or item.id, rx, item.enabled, item.picture, item.tint)
         rx = rx - gap
     end
-    if spec.close then place_right({ id = "close", glyph = "close" })
-    elseif has_goto then place_right({ id = "goto", glyph = "menu" }) end
+    if spec.close and has_goto then                     -- both: the board menu stays in the corner, the X moves over, beside it
+        place_right({ id = "goto", glyph = "boardmenu" })
+        place_right({ id = "close", glyph = "close" })
+    elseif spec.close then place_right({ id = "close", glyph = "close" })
+    elseif has_goto then place_right({ id = "goto", glyph = "boardmenu" }) end
     local has_icons = false
     for _, it in ipairs(items) do if not it.label and not it.sep then has_icons = true end end
     if has_icons and (spec.close or has_goto) then place_right({ sep = true }) end        -- a line between icons and Go to (not after a bare label)
@@ -369,6 +392,9 @@ Topbar.ROW_ICON = { first = "first", last = "last", prev = "chevron_left", next 
 -- gets an equal share of the row. `items` are { id, label, style }; "Chat (2)" shows the 2 on the icon, and a
 -- "toggle_on" style puts a frame round the icon. Returns the rects { id, x, y, w, h, enabled }.
 -- The buttons of a move confirmation, as pictures: cancel is a cross, submit a check mark, submit and next a check mark with an arrow
+-- Buttons whose picture has a word under it (the bubble says what it is)
+Topbar.ROW_CAPTION = { tryout = "Play out" }
+
 Topbar.CONFIRM_ICON = { cancel = "close", confirm = "check", submit = "check", confirm_next = "check_next" }
 
 function Topbar.icon_row(bb, x, y, w, h, items, map)
@@ -381,7 +407,8 @@ function Topbar.icon_row(bb, x, y, w, h, items, map)
         local enabled = it[3] ~= "disabled"
         local glyph = (map or Topbar.ROW_ICON)[it[1]]
         if glyph then
-            Topbar.icon(bb, glyph, bx, y, bw, h, enabled, tostring(it[2] or ""):match("%((%d+)%)"), it[3] == "toggle_on")
+            Topbar.icon(bb, glyph, bx, y, bw, h, enabled, tostring(it[2] or ""):match("%((%d+)%)"), it[3] == "toggle_on",
+                        (not map) and Topbar.ROW_CAPTION[it[1]] or nil)
         else
             Kit.button(bb, bx, y, bw, h, it[2], it[3])
         end

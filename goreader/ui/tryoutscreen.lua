@@ -250,6 +250,13 @@ end
 -- The row, left to right: the icon buttons, the word CHOOSE: and a box for each line tried (A, B ...), then "more". Widths are
 -- in millimetres so that every box is big enough to hit.
 local ICON_MM, BOX_MM, MORE_MM, GAP_MM = 13, 11.5, 13, 1.2
+local PASS_MM, X_MM = 16, 13                 -- Pass and the X (leave) at the right-hand end, X in the corner
+
+-- Is there anything for "more" to offer besides Pass (which has a button of its own)?
+function View:has_more()
+    local t = self.tryout
+    return (not t:at_start()) or self.zoom ~= 1 or self.manual or #t.start.children > 0
+end
 
 function View:button_items(bb)
     local t = self.tryout
@@ -269,7 +276,8 @@ function View:button_items(bb)
         local gap = Kit.mm(GAP_MM)
         local used = word_w + gap
         for _, it in ipairs(items) do used = used + (it.w or Kit.mm(it.mm)) + gap end
-        local room = self.sw - 2 * Kit.mm(1.5) - used - Kit.mm(MORE_MM) - gap
+        local right = Kit.mm(PASS_MM) + Kit.mm(X_MM) + 2 * gap + (self:has_more() and (Kit.mm(MORE_MM) + gap) or 0)
+        local room = self.sw - 2 * Kit.mm(1.5) - used - right
         local fit = math.max(0, math.floor((room + gap) / (Kit.mm(BOX_MM) + gap)))
         local shown = #lines <= fit and #lines or math.max(0, fit - 1)
         local here = t:letter()
@@ -279,7 +287,10 @@ function View:button_items(bb)
         end
         if shown < #lines then items[#items + 1] = { id = "choose_more", label = "\226\128\166", mm = BOX_MM, enabled = true } end
     end
-    items[#items + 1] = { id = "more", glyph = "more", mm = MORE_MM, enabled = true, right = true }
+    -- the right-hand end, from the corner: the X (leave), Pass, and "more" when it has anything besides Pass
+    if self:has_more() then items[#items + 1] = { id = "more", glyph = "more", mm = MORE_MM, enabled = true, right = true } end
+    items[#items + 1] = { id = "pass", label = "Pass", mm = PASS_MM, enabled = true, right = true }
+    items[#items + 1] = { id = "cancel", glyph = "close", mm = X_MM, enabled = true, right = true }
     return items
 end
 
@@ -288,10 +299,23 @@ function View:_paint_buttons(bb, x, y, B)
     local gap = Kit.mm(GAP_MM)
     local bx = x + B.x
     local right_edge = x + B.x + B.w
+    local right_x = {}                                               -- the items at the right-hand end, placed from the corner inwards
+    do
+        local edge = right_edge
+        for i = #items, 1, -1 do
+            local it = items[i]
+            if it.right then
+                local w = it.w or math.floor(Kit.mm(it.mm))
+                edge = edge - w
+                right_x[it] = edge
+                edge = edge - gap
+            end
+        end
+    end
     for _, it in ipairs(items) do
         local w = it.w or math.floor(Kit.mm(it.mm))
         local by, h = y + B.y, B.h
-        if it.right then bx = right_edge - w end
+        if it.right then bx = right_x[it] end
         if it.text then                                              -- a word, not a button
             Kit.text_left(bb, bx + Kit.mm(1), by + h / 2, it.text, Kit.mm(3.9), Kit.BLACK, true)
         else
@@ -302,11 +326,11 @@ function View:_paint_buttons(bb, x, y, B)
             if it.glyph then
                 Topbar.glyph(bb, it.glyph, bx + math.floor((w - g) / 2), by + math.floor((h - g) / 2), g, ink)
             else
-                Kit.text_centered(bb, bx + w / 2, by + h / 2, it.label, Kit.mm(it.id:find("^choose") and 6 or 5), ink, true)
+                Kit.text_centered(bb, bx + w / 2, by + h / 2, it.label, Kit.mm((it.id:find("^choose") and 6) or (it.id == "pass" and 4.4) or 5), ink, true)
             end
             self.rects[#self.rects + 1] = { id = it.id, x = bx, y = by, w = w, h = h, enabled = it.enabled }
         end
-        bx = bx + w + gap
+        if not it.right then bx = bx + w + gap end
     end
 end
 
@@ -370,6 +394,8 @@ function View:button(id)
         local choices = {}
         for _, l in ipairs(t:lines()) do choices[#choices + 1] = { "choose:" .. l.letter, "Line " .. l.letter } end
         self.choose("Choose which line?", choices, function(c) if c then self:button(c); self:update() end end)
+    elseif id == "pass" then t:pass()
+    elseif id == "cancel" then self:close()
     elseif id == "more" then self:more()
     end
 end
@@ -383,7 +409,7 @@ end
 
 function View:more()
     local t = self.tryout
-    local choices = { { "pass", "Pass (" .. colour_name(t.game:current_color()) .. ")" } }
+    local choices = {}                                                      -- Pass has a button of its own
     if not t:at_start() then
         choices[#choices + 1] = { "note", "Note on this move" }
         choices[#choices + 1] = { "name", "Name this line" }
@@ -393,7 +419,8 @@ function View:more()
         choices[#choices + 1] = { "save", "Save as an SGF\226\128\166" }
         choices[#choices + 1] = { "clear", "Delete all lines" }
     end
-    self.choose("More", choices, function(id) if id then self:more_choice(id); self:update() end end)
+    choices[#choices + 1] = { "close", "Close" }                          -- a way out that is plainly there
+    self.choose("More", choices, function(id) if id and id ~= "close" then self:more_choice(id); self:update() end end)
 end
 
 function View:more_choice(id)

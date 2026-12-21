@@ -19,12 +19,55 @@ local Storage = require("goreader.services.storage")
 local Store = {}
 Store.__index = Store
 
---[[ opts: storage (services/storage), index_path (default <root>/dgs-index.json) ]]
+--[[ opts: storage (services/storage), index_path (default <root>/dgs-index.json), tags (services/gametags: every game kept here
+     is given the "dgs" tag, once, when its file is first written) ]]
 function Store.new(opts)
     local st = assert(opts.storage)
     return setmetatable({
-        storage = st, index_path = opts.index_path or (st.root .. "/dgs-index.json"), index = nil,
+        storage = st, index_path = opts.index_path or (st.root .. "/dgs-index.json"), index = nil, tags = opts.tags,
+        games_path = opts.games_path or (st.root .. "/dgs-games.json"),
     }, Store)
+end
+
+-- The "dgs" tag for a game file that did not exist before (a tag taken off by hand is not put back by the next download)
+function Store:_tag_new(opponent, gid, was_there)
+    if self.tags and not was_there then pcall(function() self.tags:set(Store.file_name(opponent, gid), "dgs", true) end) end
+end
+
+--[[ The list of running games as DGS last said it, kept so that Your games can open without a connection: the games with the
+     player names and whose move it is, and the user they were fetched for. ]]
+function Store:save_games(games, user)
+    if type(games) ~= "table" then return nil end
+    local ok, text = pcall(json.encode, { user = user, games = games })
+    if not ok then return nil, "cannot encode" end
+    return self.storage:write(self.games_path, text)
+end
+
+function Store:load_games()
+    local text = self.storage:read(self.games_path)
+    local ok, t = pcall(json.decode, text or "")
+    if ok and type(t) == "table" and type(t.games) == "table" and #t.games > 0 then return t.games, t.user end
+end
+
+-- Has a list of games ever been kept (even an empty one)? Not before the first time DGS is opened online here.
+function Store:has_list()
+    local text = self.storage:read(self.games_path)
+    local ok, t = pcall(json.decode, text or "")
+    return ok and type(t) == "table" and type(t.games) == "table"
+end
+
+--[[ Games saved before the tag existed: give each dgs-*.sgf the "dgs" tag, once (remembered in the index). Returns how many. ]]
+function Store:tag_existing()
+    if not self.tags then return 0 end
+    local idx = self:_load()
+    if idx.__dgs_tagged then return 0 end
+    local n = 0
+    for _, f in ipairs(self.storage:list_games() or {}) do
+        if f.name:match("^dgs%-") and not self.tags:has(f.name, "dgs") then self.tags:set(f.name, "dgs", true); n = n + 1 end
+    end
+    idx.__dgs_tagged = true
+    self:_save()
+    return n
 end
 
 -- The file name used for a game; the same one the replay screen saves your notes to
@@ -69,6 +112,7 @@ function Store:write_keeping_lines(opponent, gid, text, skip)
     local path = self:path(opponent, gid)
     local wok, werr = self.storage:write(path, old and Lines.keep(text, old, skip) or text)
     if not wok then return nil, werr end
+    self:_tag_new(opponent, gid, old ~= nil)
     return path
 end
 
@@ -126,6 +170,7 @@ function Store:record(gid, move_id, opponent, text)
     if not ok then return nil, err end
     self:_load()[tostring(gid)] = { move_id = tostring(move_id), file = Store.file_name(opponent, gid) }
     self:_save()
+    self:_tag_new(opponent, gid, old ~= nil)
     return Lines.strip(out), path
 end
 
