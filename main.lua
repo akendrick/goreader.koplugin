@@ -33,6 +33,7 @@ function GOReader:init()
     local mok, mwhy = pcall(Env.migrate_root)                 -- files of an older version move to the hidden folder, once
     if not mok then logger.warn("GOReader: moving files failed: " .. tostring(mwhy)) end
     require("goreader.ui.boardview").show_coordinates = function() return Env.coordinates_on() end
+    if self.ui.document then self:_leave_dgs() end            -- a book opened (from anywhere): DGS does not come back over it
     Env.safe("open go books in goreader", function() self:_install_open_redirect() end)
     self:_set_topbar_hooks()
     self:_register_zen()                                      -- ZenOS's Home, when ZenOS is already up (else onZenOSReady)
@@ -403,6 +404,7 @@ function GOReader:_install_open_redirect()
 end
 
 function GOReader:openBook(path)
+    self:_leave_dgs()
     if self.ui.document then
         if self.ui.switchDocument then return self.ui:switchDocument(path) end
         UIManager:show(InfoMessage:new{ text = _("Close the current book first, then open this one.") })
@@ -487,6 +489,7 @@ end
 
 -- Open a book; an original is prepared first (a copy is written, the original is never changed)
 function GOReader:openBookEntry(book)
+    self:_leave_dgs()
     if book.prepared then return self:openBook(book.path) end
     Env.with_progress(_("Preparing the book…\nThis happens once."), function(progress)
         local lfs = require("libs/libkoreader-lfs")
@@ -502,6 +505,7 @@ function GOReader:openBookEntry(book)
 end
 
 function GOReader:showBookList(up)
+    self:_leave_dgs()
     up = up or function() self:showHome() end
     self:_make_book_folder()
     local books = self:_saved_books()
@@ -793,6 +797,7 @@ function GOReader:showTiles(nodes, title, parent_up, stacked)
         header_items = header_items,
         on_select = function(tile)
             local node = tile.node
+            self:_leave_dgs()
             if node.children then
                 self:showTiles(node.children, node.text, here, true)
             else
@@ -877,7 +882,11 @@ function GOReader:toggleLocalSend()
     Env.safe("localsend", function() ls:onToggleLocalSend() end)
 end
 
+-- The reader is going to another page: DGS work still under way (Wi-Fi, loading) must not come back over it
+function GOReader:_leave_dgs() require("goreader.app.dgs_app").abandon() end
+
 function GOReader:showHome()
+    self:_leave_dgs()
     return self:showTiles(self:_tree(), _("GOReader"), nil)
 end
 
@@ -965,7 +974,7 @@ function GOReader:_menu_tiles(up, books, exit_book)
                 if n.children then
                     out[#out + 1] = { label = n.text, icon = n.icon, children = walk(n.children) }
                 else
-                    local run = function() Env.safe(n.what, function() n.run(up) end) end
+                    local run = function() self:_leave_dgs(); Env.safe(n.what, function() n.run(up) end) end
                     if books and n.what == "books" then run = books end          -- in a book: close it, then the list
                     out[#out + 1] = { label = n.text, icon = n.icon, stay = n.header or nil, run = run }
                 end
@@ -990,7 +999,7 @@ function GOReader:_destinations()
                 else
                     out[#out + 1] = {
                         label = (group and (group .. "  ·  ") or "") .. n.text,
-                        run = function() Env.safe(n.what, function() n.run(function() self:showHome() end) end) end,
+                        run = function() self:_leave_dgs(); Env.safe(n.what, function() n.run(function() self:showHome() end) end) end,
                     }
                 end
             end

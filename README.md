@@ -1,6 +1,6 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.7-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.7.1-beta.**
 
 > **BETA WARNING.** This is beta software. It is tested on a Kobo Elipsa 2E and a Kobo Forma and on a desktop test set, and on
 > nothing else. Expect rough edges, and keep a copy of your saved games (the `.goreader` and `GOReader` folders) before you

@@ -28,6 +28,11 @@ App.__index = App
 -- The Elipsa's screens get the newer DGS controls (bold crosshair, submit & next game, view per page, ...)
 local function large() return DeviceProfile.large() end
 
+--[[ Whatever DGS is still doing when the reader goes elsewhere (waiting for Wi-Fi, signing in, loading or checking the games) must not bring
+     its page back over the page they went to. Every move between pages gives this number a new value; late work was started under an older
+     one and stops. It belongs to the module, not to one App: opening a book makes a new plugin, and the old one's late work has to stop too. ]]
+local generation = 0
+
 function App.new(opts) return setmetatable({ client = nil, home = opts and opts.home, pending_msgs = {} }, App) end
 
 -- Leaving anything returns to the GOReader home window
@@ -85,11 +90,13 @@ function App:forget_login()
 end
 
 -- A signed-in client; cb(client) or cb(nil, reason)
-function App:with_client(cb)
+function App:with_client(cb, gone)
     local function go(user, pass)
         if not user then return cb(nil, "cancelled") end
         Env.when_online(function()
+            if gone and gone() then return end                  -- Wi-Fi came up after the reader had gone elsewhere
             Env.with_progress("Signing in to Dragon Go Server…", function()
+                if gone and gone() then return end
                 local client = DGS.new{ transport = DGS.koreader_transport(), log = Env.log }
                 local ok, err = client:login(user, pass)
                 if not ok then
@@ -152,7 +159,7 @@ function App:game_sgf(client, row, force)
     local sgf, err = retrying(client, function() return client:download_sgf(gid) end)
     if not sgf then
         local old = self:store():read_local(opp, gid)
-        if old then return old, "stale" end
+        if old then return old, "stale", err end
         return nil, err
     end
     local saved = self:store():record(gid, move_id, opp, sgf)
@@ -162,6 +169,12 @@ end
 -- ---------------------------------------------------------------------------
 -- Your games
 -- ---------------------------------------------------------------------------
+
+-- Did this request fail because there is no network (not because of the game itself)?
+local function no_network(err)
+    err = tostring(err or ""):lower()
+    return (err:find("host or service", 1, true) or err:find("unreachable", 1, true) or err:find("timeout", 1, true) or err == "closed") and true or false
+end
 
 local function side_of(client, g)
     local me = (client.userid or ""):lower()
@@ -182,13 +195,13 @@ end
 --[[ Your games. On the Elipsa they open at once from what was saved the last time (no connection needed: look at a game, play lines
      out), and then, if the reader is not online, ask whether to connect to bring them up to date; online, they are brought up to
      date straight away. The first time, with nothing saved yet, it signs in and loads them as before. The Forma always goes online. ]]
---[[ Whatever DGS is still doing when the reader leaves it (waiting for Wi-Fi, signing in, loading the games) must not bring its page back
-     over the page they went to: every visit has a number, leaving makes the number out of date, and the late work checks it. ]]
-function App:_abandon() self.visit = (self.visit or 0) + 1 end
+-- The reader has gone elsewhere (or started something new): late DGS work is dropped. Callable on the module too (App.abandon()).
+function App.abandon() generation = generation + 1 end
+function App:_abandon() App.abandon() end
 
 function App:open(up)
     up = up or function() self:go_home() end
-    self.visit = (self.visit or 0) + 1                          -- a new visit
+    self:_abandon()                                             -- a new visit
     local up_plain = up
     up = function() self:_abandon(); self:_drop_grid(); up_plain() end           -- leaving without a new page: the old one goes too
     if not large() then return self:open_online(up, false) end
@@ -225,12 +238,12 @@ end
 
 -- Online already: bring the games up to date; not online: ask first (No leaves the games as they were saved)
 function App:offer_update(up)
-    local visit = self.visit
+    local visit = generation
     if Env.is_online() then return self:open_online(up, true) end
     Env.choice_dialog("Dragon Go Server\nYou are not connected, so your games are shown as they were last saved. You can look at them"
         .. " and play lines out.\nConnect to Wi-Fi to bring them up to date?", {
         { "yes", "Connect" }, { "no", "Stay offline" } }, function(choice)
-        if choice == "yes" and self.visit == visit then self:open_online(up, true) end        -- not if the reader has gone elsewhere
+        if choice == "yes" and generation == visit then self:open_online(up, true) end        -- not if the reader has gone elsewhere
     end)
 end
 
@@ -239,8 +252,12 @@ end
 function App:open_online(up, keep)
     up = up or function() self:go_home() end
     local fail = keep and function() end or up
-    local visit = self.visit
-    local function gone() return self.visit ~= visit end                    -- the reader left DGS while this was under way
+    local visit = generation
+    local function gone()                                                   -- the reader went elsewhere while this was under way
+        if generation == visit then return false end
+        Env.log("info", "DGS: a load finished or waited after the reader went elsewhere; dropped")
+        return true
+    end
     self:with_client(function(client, why)
         if gone() then return end
         if not client then
@@ -261,7 +278,7 @@ function App:open_online(up, keep)
                 self:show_list(client, games, up)
             end
         end)
-    end)
+    end, gone)
 end
 
 -- Back from a game (or another page) to the games: the saved ones again when offline, else up to date
@@ -319,41 +336,56 @@ function App:show_grid(client, games, up)
     local rows, turn_count = self:build_rows(client, games)
     local force = self.reload_all
     self.reload_all = false
-    local function build()
-        local items = {}
-        for _, row in ipairs(rows) do
-            local sgf = self:game_sgf(client, row, force)
-            local board, number
-            if sgf then board, number = thumbnail(sgf) end
-            items[#items + 1] = {
-                id = row.game.id, row = row, mine = row.my_turn, board = board,
-                title = row.opponent,
-                subtitle = (row.my_turn and "Your move" or "Waiting") .. (number and ("  ·  move " .. number) or "  ·  could not load"),
-            }
+    local items = {}
+    local dropped                                               -- set when a download finds there is no network after all
+    local function build(i)                                     -- one game: its SGF (downloaded when it is stale) and its little board
+        local row = rows[i]
+        local sgf, how, err
+        if dropped then                                         -- no network: the rest come from what was saved, without waiting for each to fail
+            sgf = self:store():read_local(row.opponent, row.game.id)
+        else
+            sgf, how, err = self:game_sgf(client, row, force)
+            if no_network(err) or (not sgf and no_network(how)) then dropped = true end
         end
-        return items
+        local board, number
+        if sgf then board, number = thumbnail(sgf) end
+        items[#items + 1] = {
+            id = row.game.id, row = row, mine = row.my_turn, board = board,
+            title = row.opponent,
+            subtitle = (row.my_turn and "Your move" or "Waiting") .. (number and ("  ·  move " .. number) or "  ·  could not load"),
+        }
     end
-    Env.with_progress(string.format("Checking your %d games…", #rows), function()
-        local items = build()
+    -- the games are checked one at a time so that Back, Home and the menu keep working; a newer page, or the reader going elsewhere,
+    -- stops this one
+    self.build_no = (self.build_no or 0) + 1
+    local mine, visit = self.build_no, generation
+    local function stale()
+        local old = generation ~= visit or self.build_no ~= mine
+        if old then Env.log("info", "DGS: stopped checking games (the reader went elsewhere or a newer page started)") end
+        return old
+    end
+    local function show()
         local screen
         local view = large() and {
             per_page = Env.settings():get("dgs.per_page"), borders = false, checker = true,
             buttons = { { id = "list", label = "List" }, { id = "reload", label = "Reload" }, { id = "view", label = "View" } },
-            on_view = function() self:choose_view(function() self:show_grid(client, games, up) end) end,
+            on_view = function() self:_abandon(); self:choose_view(function() self:show_grid(client, games, up) end) end,
         } or {}
         screen = GridScreen:new{
             per_page = view.per_page, borders = view.borders, checker = view.checker, buttons = view.buttons, on_view = view.on_view,
             title = string.format(large() and (client.offline and "DGS  ·  offline  ·  %d to move" or "DGS  ·  %d to move") or "Dragon Go Server  ·  %d to move", turn_count), items = items,
             on_select = function(item)
+                self:_abandon()                                  -- a game is opening: nothing late may cover it
                 Env.safe("open game", function() self:open_game(client, item.row, function() self:reopen(up) end) end)
             end,
             header_button = (not client.offline) and "+" or nil,          -- joining a game needs a connection
             on_header = (not client.offline) and function()
+                self:_abandon()
                 self:waiting_room(client, function() self:show_grid(client, games, up) end,
                     function() self:open_online(up, true) end)           -- after joining: your games, loaded again
             end or nil,
-            on_list = function() self:show_list(client, games, up) end,
-            on_reload = function() self.reload_all = true; self:open_online(up, true) end,
+            on_list = function() self:_abandon(); self:show_list(client, games, up) end,
+            on_reload = function() self:_abandon(); self.reload_all = true; self:open_online(up, true) end,
             stay_on_reload = large(),                                 -- the Elipsa: DGS stays on the screen while it reloads
             on_close = up,
             on_leave = function() self:_abandon() end,                     -- Home or the menu: whatever is still loading is dropped
@@ -363,7 +395,8 @@ function App:show_grid(client, games, up)
         self.grid_screen = screen
         if old and old ~= screen and not old.closed then old.closed = true; UIManager:close(old) end      -- the reloaded page replaces the old one
         UIManager:setDirty(nil, "full")
-    end)
+    end
+    Env.with_steps(string.format("Checking your %d games…", #rows), #rows, build, show, stale)
 end
 
 -- Games per page on the grid: 1, 2, 4, 6 or 9 (kept in the settings)
@@ -447,8 +480,11 @@ App.SORTS = {
 }
 
 function App:waiting_room(client, back, after_join, order)
+    local visit = generation
     Env.with_progress("Looking for open games…", function()
+        if generation ~= visit then return end
         local offers, err = retrying(client, function() return client:waiting_room(true) end)
+        if generation ~= visit then return end
         if not offers then Env.info("Could not load the open games (" .. tostring(err) .. ")."); return back() end
         if #offers == 0 then Env.info("There are no open games you can join right now."); return back() end
         self:show_offers(client, offers, back, order or "rank", after_join)

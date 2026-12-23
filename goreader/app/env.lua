@@ -111,6 +111,40 @@ function Env.with_progress(text, fn)
     end)
 end
 
+--[[ A job of `count` steps (step(i)) that the reader can walk away from: the message stays up while it runs, and between steps that take
+     time KOReader gets a turn, so taps are handled (a slow download no longer locks the screen). cancelled() is asked before every step and
+     before done(): when it says yes, the job stops and nothing more is shown. Quick steps run together, without the pause. ]]
+Env.STEP_SLICE = 0.3       -- seconds of work before handing back to KOReader
+
+local function wall_clock()
+    if Env.wall then return Env.wall() end
+    local ok, socket = pcall(require, "socket")
+    if ok and type(socket) == "table" and socket.gettime then return socket.gettime() end
+    return os.time()
+end
+
+function Env.with_steps(text, count, step, done, cancelled)
+    local shown = InfoMessage:new{ text = text }
+    UIManager:show(shown)
+    local i = 0
+    local function tick()
+        local started = wall_clock()
+        while true do
+            if cancelled and cancelled() then UIManager:close(shown); return end
+            if i >= count then break end
+            i = i + 1
+            Env.safe(text, function() step(i) end)
+            if i < count and wall_clock() - started >= Env.STEP_SLICE then
+                UIManager:scheduleIn(0.1, function() Env.safe(text, tick) end)
+                return
+            end
+        end
+        UIManager:close(shown)
+        done()
+    end
+    UIManager:scheduleIn(0.2, function() Env.safe(text, tick) end)
+end
+
 function Env.show_text(title, text, on_close)
     local ok, TextViewer = pcall(require, "ui/widget/textviewer")
     if ok and TextViewer then
