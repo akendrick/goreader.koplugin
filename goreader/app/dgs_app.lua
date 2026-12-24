@@ -33,7 +33,19 @@ local function large() return DeviceProfile.large() end
      one and stops. It belongs to the module, not to one App: opening a book makes a new plugin, and the old one's late work has to stop too. ]]
 local generation = 0
 
-function App.new(opts) return setmetatable({ client = nil, home = opts and opts.home, pending_msgs = {} }, App) end
+function App.new(opts) return setmetatable({ client = nil, home = opts and opts.home, exit = opts and opts.exit, pending_msgs = {} }, App) end
+
+--[[ The Home icon on any DGS page leaves GOReader altogether, for KOReader's own main page (not GOReader's home, which Back reaches).
+     Whatever DGS still has under way is dropped first. Given to each DGS screen as its home_action. ]]
+function App:home_action()
+    self.leave_to_main = self.leave_to_main or function()
+        if not require("goreader.ui.topbar").close_pages() then return end        -- pages opened over one another by the menu
+        self:_abandon()                                                             -- and whatever closing them started
+        self:_drop_grid()
+        if self.exit then self.exit() else self:go_home() end
+    end
+    return self.leave_to_main
+end
 
 -- Leaving anything returns to the GOReader home window
 App.go_home = AppBase.go_home
@@ -270,7 +282,16 @@ function App:open_online(up, keep)
             if gone() then return end
             if not games then Env.info("Could not load your games (" .. tostring(err) .. ")."); fail(); return end
             Env.safe("keep the game list", function() self:store():save_games(games, client.userid) end)
-            if #games == 0 then Env.info("You have no running games on Dragon Go Server."); self.offline = false; up(); return end
+            self:fetch_mail(client)                     -- invitations and results too (a failure only means no mail this time)
+            if gone() then return end
+            if #games == 0 then
+                self.offline = false
+                local Messages = require("goreader.app.dgs_messages")
+                Env.info("You have no running games on Dragon Go Server.")
+                if #Messages.pending(self.mail) > 0 then return self:show_mail(client, up, self.mail, up) end   -- an invitation may be waiting
+                up()
+                return
+            end
             self.offline = false
             local ok, err = pcall(function() self:show_grid(client, games, up) end)
             if not ok then
@@ -279,6 +300,180 @@ function App:open_online(up, keep)
             end
         end)
     end, gone)
+end
+
+--[[ MESSAGES: private messages, invitations and results (a resignation arrives as a result), see app/dgs_messages.lua ]]
+function App:fetch_mail(client)
+    self.mail = nil
+    if not client.messages then return end
+    local ok, list, err = pcall(function() return retrying(client, function() return client:messages() end) end)
+    if ok and list then self.mail = list else Env.log("warn", "DGS messages not loaded: " .. tostring(ok and err or list)) end
+    if self.mail then                                   -- what was marked as read here stays read, whatever DGS could do with it
+        local ok_read, read = pcall(function() return self:store():mail_read() end)
+        if ok_read then for _, m in ipairs(self.mail) do if read[m.id] then m.dismissed, m.new, m.need_reply = true, false, false end end end
+    end
+end
+
+function App:show_mail(client, up, list, closed, changed)
+    require("goreader.app.dgs_messages").show(self, client, list, {
+        changed = changed or function() self:open_online(up, true) end,  -- a game accepted: your games, loaded again
+        closed = closed,
+    })
+end
+
+-- The bar above the games while something is waiting (nil when nothing is)
+function App:mail_banner(client, up)
+    local text = require("goreader.app.dgs_messages").banner_text(self.mail)
+    if not text then return nil end
+    return { text = text, on_tap = function() self:_abandon(); self:open_mail(client, up) end }
+end
+
+-- The Mail button: fetch and show
+function App:open_mail(client, up, changed)
+    local visit = generation
+    Env.with_progress("Checking your messages…", function()
+        if generation ~= visit then return end
+        self:fetch_mail(client)
+        if generation ~= visit then return end
+        if not self.mail then return Env.info("Could not load your messages.") end
+        self:show_mail(client, up, self.mail, function()               -- back on the games: the bar says what is still waiting
+            local screen = self.grid_screen
+            if screen and not screen.closed and screen.set_banner then screen:set_banner(self:mail_banner(client, up)) end
+        end, changed)
+    end)
+end
+
+-- ---------------------------------------------------------------------------
+-- The DGS menu: the corner menu of every DGS page on the large layout (ui/topbar.lua, Sections)
+-- ---------------------------------------------------------------------------
+
+-- What a DGS page passes as its `section`. `on_grid`: it is the page of games itself
+function App:section(on_grid)
+    if not large() then return nil end
+    return {
+        layer = function() return self:menu_layer(on_grid) end,
+        connected = function()                              -- Wi-Fi was switched on from the page
+            self.offline = false
+            if on_grid then self:open_online(self.grid_up, true) end
+        end,
+    }
+end
+
+-- A tile that needs DGS: connect and sign in first. The page showing stays underneath
+function App:connected_to_do(fn)
+    self:_abandon()
+    local visit = generation
+    local function gone() return generation ~= visit end
+    Env.when_online(function()
+        if gone() then return end
+        self:with_client(function(client, why)
+            if gone() then return end
+            if not client then
+                if why ~= "cancelled" then Env.info("Could not sign in to Dragon Go Server (" .. tostring(why) .. ").") end
+                return
+            end
+            self.offline = false
+            fn(client)
+        end, gone)
+    end)
+end
+
+function App:menu_layer(on_grid)
+    local waiting = #require("goreader.app.dgs_messages").pending(self.mail)
+    local up = self.grid_up or function() self:go_home() end
+    -- a game was joined or accepted: the games page is loaded again (now, if it is showing; else on the way back to it)
+    local function changed() if on_grid then self:open_online(up, true) end end
+    local function tile(label, glyph, fn)
+        return { label = label, glyph = glyph, stay = true, run = function() self:connected_to_do(fn) end }
+    end
+    return {
+        tile(waiting > 0 and ("Mail (" .. waiting .. ")") or "Mail", "mail", function(client) self:open_mail(client, up, changed) end),
+        tile("Past games", "history", function(client) self:past_games(client) end),
+        tile("Add game", "plus", function(client) self:waiting_room(client, function() end, changed) end),
+    }
+end
+
+-- ---------------------------------------------------------------------------
+-- Past games: your finished games, newest first, to look at or to keep
+-- ---------------------------------------------------------------------------
+
+App.PAST_MAX = 300
+
+-- "W+2.5" seen from your side: "Lost by 2.5"
+function App.result_text(score, mine)
+    score = tostring(score or "")
+    if score == "" then return "Finished" end
+    if score == "0" or score:lower():match("^jigo") or score:lower():match("^draw") then return "Jigo" end
+    local winner, how = score:match("^([BbWw])%+(.*)$")
+    if not winner then return score end
+    winner = winner:upper()
+    how = how:match("^[Rr]") and "resignation" or how:match("^[Tt]") and "time" or how:match("^[Ff]") and "forfeit" or how
+    local head = (not mine and (winner == "B" and "Black won" or "White won")) or (winner == mine and "Won" or "Lost")
+    return how == "" and head or (head .. " by " .. how)
+end
+
+function App:past_games(client)
+    local visit = generation
+    Env.with_progress("Loading your finished games…", function()
+        if generation ~= visit then return end
+        local games, off, more, failed = {}, 0, true, nil
+        while more and off < App.PAST_MAX do
+            local page, has_next = retrying(client, function() return client:finished_games(off) end)
+            if not page then if off == 0 then failed = has_next end break end
+            for _, g in ipairs(page) do games[#games + 1] = g end
+            more, off = has_next and #page > 0, off + 100
+        end
+        if generation ~= visit then return end
+        if failed then return Env.info("Could not load your finished games (" .. tostring(failed) .. ").") end
+        if #games == 0 then return Env.info("You have no finished games on Dragon Go Server.") end
+        self:show_past_games(client, games)
+    end)
+end
+
+function App:show_past_games(client, games)
+    table.sort(games, function(a, b) return tostring(a.ended or "") > tostring(b.ended or "") end)
+    local items = {}
+    for _, g in ipairs(games) do
+        local mine, opp = side_of(client, g)
+        local name = type(opp) == "table" and (opp.handle or opp.name) or "?"
+        local result = App.result_text(g.score, mine)
+        items[#items + 1] = {
+            text = name .. "  \194\183  " .. result .. (g.size and ("  \194\183  " .. g.size .. "x" .. g.size) or ""),
+            mandatory = tostring(g.ended or ""):sub(1, 10), action = { true },
+            past = { game = g, my_color = mine, my_turn = false, finished = true, opponent = name, result = result },
+        }
+    end
+    local ListScreen = require("goreader.ui.listscreen")
+    local screen = ListScreen:new{
+        title = "DGS past games  (" .. #items .. ")", item_table = items,
+        home_action = self:home_action(), section = self:section(false),
+        onMenuSelect = function(_, item) if item.past then self:past_game(client, item.past) end end,
+        close_callback = function() end,                          -- the page underneath is still there
+    }
+    UIManager:show(screen)
+    return screen
+end
+
+-- One finished game: look at it, or keep it in KIFU
+function App:past_game(client, row)
+    Env.choice_dialog(row.opponent .. "  \194\183  " .. row.result, { { "view", "View" }, { "save", "Save to KIFU" }, { "cancel", "Cancel" } },
+    function(choice)
+        if choice ~= "view" and choice ~= "save" then return end
+        Env.with_progress("Loading the game…", function()
+            local gid = row.game.id
+            local kept = self:store():read_local(row.opponent, gid)
+            local sgf, err = retrying(client, function() return client:download_sgf(gid) end)
+            if sgf and (choice == "save" or kept) then            -- a copy kept from when it was running is brought to the end
+                sgf = self:store():record(gid, "finished", row.opponent, sgf) or sgf
+            end
+            if choice == "save" then
+                return Env.info(sgf and "Saved to KIFU." or ("Could not load the game (" .. tostring(err) .. ")."), 3)
+            end
+            sgf = sgf or kept
+            if not sgf then return Env.info("Could not load the game (" .. tostring(err) .. ").") end
+            self:open_replay(row, sgf, function() end, client)
+        end)
+    end)
 end
 
 -- Back from a game (or another page) to the games: the saved ones again when offline, else up to date
@@ -332,6 +527,7 @@ App.thumbnail = thumbnail
      show their boards, as they stand now, as a page of thumbnails. ]]
 function App:show_grid(client, games, up)
     up = up or function() self:go_home() end
+    self.grid_up = up
     local GridScreen = require("goreader.ui.gridscreen")
     local rows, turn_count = self:build_rows(client, games)
     local force = self.reload_all
@@ -372,14 +568,17 @@ function App:show_grid(client, games, up)
             on_view = function() self:_abandon(); self:choose_view(function() self:show_grid(client, games, up) end) end,
         } or {}
         screen = GridScreen:new{
+            home_action = self:home_action(),
+            banner = (not client.offline) and self:mail_banner(client, up) or nil,
             per_page = view.per_page, borders = view.borders, checker = view.checker, buttons = view.buttons, on_view = view.on_view,
             title = string.format(large() and (client.offline and "DGS  ·  offline  ·  %d to move" or "DGS  ·  %d to move") or "Dragon Go Server  ·  %d to move", turn_count), items = items,
             on_select = function(item)
                 self:_abandon()                                  -- a game is opening: nothing late may cover it
                 Env.safe("open game", function() self:open_game(client, item.row, function() self:reopen(up) end) end)
             end,
-            header_button = (not client.offline) and "+" or nil,          -- joining a game needs a connection
-            on_header = (not client.offline) and function()
+            section = self:section(true),                                  -- the large layout: Mail, Past games, Add game in the menu
+            header_button = (not large() and not client.offline) and "+" or nil,          -- joining a game needs a connection
+            on_header = (not large() and not client.offline) and function()
                 self:_abandon()
                 self:waiting_room(client, function() self:show_grid(client, games, up) end,
                     function() self:open_online(up, true) end)           -- after joining: your games, loaded again
@@ -492,18 +691,20 @@ function App:waiting_room(client, back, after_join, order)
 end
 
 function App:show_offers(client, offers, back, order, after_join)
-    local Menu = require("ui/widget/menu")
+    local Menu = large() and require("goreader.ui.listscreen") or require("ui/widget/menu")
     DGS.sort_offers(offers, order)
     local label
     for _, sd in ipairs(App.SORTS) do if sd[1] == order then label = sd[2] end end
-    local items = { { text = "Sorted by " .. (label or order) .. "   (tap to change)", mandatory = "", sort = true } }
+    local tap = large() and { true } or nil                           -- the large layout's list only taps rows with an action
+    local items = { { text = "Sorted by " .. (label or order) .. "   (tap to change)", mandatory = "", sort = true, action = tap } }
     for _, o in ipairs(offers) do
-        items[#items + 1] = { text = DGS.offer_line(o), offer = o,
+        items[#items + 1] = { text = DGS.offer_line(o), offer = o, action = tap,
             mandatory = (o.rated and "rated" or "free") .. (o.handicap > 0 and ("  H" .. o.handicap) or "") }
     end
     local menu
     menu = Menu:new{
         title = "Open games  (" .. #offers .. ")", item_table = items, items_per_page = 12,
+        home_action = large() and self:home_action() or nil, section = self:section(false),
         covers_fullscreen = true, is_borderless = true, is_popout = false, title_multilines = false,
         onMenuSelect = function(_, item)
             UIManager:close(menu)
@@ -609,7 +810,8 @@ function App:open_game(client, row, back)
             tried = large() and function(g) return self:tried_points(g) end or nil,
         }
         ctl.on_change = function() if screen and not screen.closed then screen:update() end end
-        screen = GameScreen:new{ controller = ctl, on_close = function() back() end }
+        screen = GameScreen:new{ controller = ctl, home_action = self:home_action(), section = self:section(false),
+            on_close = function() back() end }
         UIManager:show(screen)
         UIManager:setDirty(nil, "full")
     end)
@@ -644,7 +846,7 @@ function App:play_out(dgs_ctl, row)
         end,
     }
     local screen
-    screen = GameScreen:new{ controller = po, on_close = function() dgs_ctl.on_change() end }
+    screen = GameScreen:new{ controller = po, home_action = self:home_action(), on_close = function() dgs_ctl.on_change() end }
     po.on_change = function() screen:update() end
     po.close = function() screen:close() end
     UIManager:show(screen)
@@ -721,6 +923,7 @@ function App:try_moves(dgs_ctl, row, waiting)
     -- every change to the lines goes into the game's file under Saved games, added to what is there (never a second copy)
     local autosave = function(text) return self:store():write_keeping_lines(game.opponent, game.gid, text, depth) end
     local screen = require("goreader.ui.tryoutscreen"):new{
+        home_action = self:home_action(), section = self:section(false),
         tryout = tryout, title = "Try moves  \194\183  " .. (row.opponent or "game"), autosave = autosave,
         waiting = waiting,                              -- a game waiting for the opponent: think ahead, nothing to choose
         on_choose = (not waiting) and function(move)
@@ -757,7 +960,7 @@ function App:open_replay(row, sgf, back, client)
             Env.text_dialog("Note for move " .. model:state().move_number, initial, "Save note", cb, true)
         end,
         -- a game waiting for the opponent: PLAY OUT to think ahead (the Elipsa)
-        try_moves = (large() and row.game and row.game.id and (not row.my_turn or (client and client.offline))) and function()
+        try_moves = (large() and not row.finished and row.game and row.game.id and (not row.my_turn or (client and client.offline))) and function()
             self:think_ahead(row, sgf, function() if screen and not screen.closed then screen:update() end end)
         end or nil,
         -- notes added to a replayed DGS game are kept in the saved-games library
@@ -767,11 +970,12 @@ function App:open_replay(row, sgf, back, client)
     }
     ctl.on_change = function() if screen then screen:update() end end
     if large() then                                  -- the Elipsa: the same screen as Saved games (tree or commentary, one row of buttons)
-        screen = require("goreader.ui.reviewscreen"):new{ controller = ctl, on_close = function() back() end,
+        screen = require("goreader.ui.reviewscreen"):new{ controller = ctl, home_action = self:home_action(), section = self:section(false),
+            on_close = function() back() end,
             choose = function(title, choices, cb) Env.choice_dialog(title, choices, cb) end,
             show_text = function(title, text) Env.show_text(title, text) end }
     else
-        screen = GameScreen:new{ controller = ctl, on_close = function() back() end }
+        screen = GameScreen:new{ controller = ctl, home_action = self:home_action(), on_close = function() back() end }
     end
     UIManager:show(screen)
     UIManager:setDirty(nil, "full")

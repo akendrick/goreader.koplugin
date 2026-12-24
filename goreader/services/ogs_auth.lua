@@ -138,6 +138,7 @@ function Auth.parse_overview(data, my_id)
                 my_turn = mine == true, move_count = type(j.moves) == "table" and #j.moves or nil,
                 speed = (type(j.time_control) == "table" and j.time_control.speed) or g.speed,
                 name = g.name or j.game_name,
+                data = j,                                   -- the game data itself: the page of games draws each board from it
             }
         end
     end
@@ -157,6 +158,48 @@ function Auth:overview()
     local data = parse(res)
     if not data then return nil, "bad_json" end
     return Auth.parse_overview(data, self.user and self.user.id)
+end
+
+-- Your finished games, newest first (the website's public list). See Auth.parse_finished
+function Auth.parse_finished(data, my_id)
+    local out = {}
+    for _, g in ipairs(type(data) == "table" and data.results or {}) do
+        if type(g) == "table" and g.id then
+            local players = type(g.players) == "table" and g.players or {}
+            local black = type(players.black) == "table" and players.black or { id = g.black }
+            local white = type(players.white) == "table" and players.white or { id = g.white }
+            local mine = (my_id ~= nil and black.id == my_id and "B") or (my_id ~= nil and white.id == my_id and "W") or nil
+            out[#out + 1] = {
+                id = g.id, width = g.width, height = g.height, my_color = mine,
+                black = { id = black.id, username = black.username, rank = black.ranking or black.rank },
+                white = { id = white.id, username = white.username, rank = white.ranking or white.rank },
+                outcome = g.outcome, black_lost = g.black_lost == true, white_lost = g.white_lost == true,
+                annulled = g.annulled == true, ended = g.ended,
+            }
+        end
+    end
+    return out
+end
+
+function Auth:finished_games(limit)
+    if not (self.user and self.user.id) then return nil, "not_signed_in" end
+    local res, code, detail = self:request("GET", "/api/v1/players/" .. self.user.id
+        .. "/games?ended__isnull=false&ordering=-ended&page_size=" .. (limit or 100))
+    if not res then return nil, code, detail end
+    if res.code == 401 or res.code == 403 then return nil, "not_signed_in" end
+    if res.code ~= 200 then return nil, "http_" .. tostring(res.code) end
+    local data = parse(res)
+    if not data then return nil, "bad_json" end
+    return Auth.parse_finished(data, self.user.id)
+end
+
+function Auth:game_sgf(game_id)
+    local res, code, detail = self:request("GET", "/api/v1/games/" .. tostring(game_id) .. "/sgf")
+    if not res then return nil, code, detail end
+    if res.code == 401 or res.code == 403 then return nil, "not_signed_in" end
+    if res.code ~= 200 then return nil, "http_" .. tostring(res.code) end
+    if not (res.body or ""):match("^%s*%(%s*;") then return nil, "not_sgf" end
+    return res.body
 end
 
 -- The real thing, for KOReader (LuaSocket + LuaSec): supports a request body

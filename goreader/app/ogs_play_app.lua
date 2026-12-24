@@ -23,10 +23,16 @@ local OGSGame    = require("goreader.core.ogsgame")
 
 local AppBase = require("goreader.app.appbase")
 
+local DeviceProfile = require("goreader.app.device_profile")
+
 local App = {}
 App.__index = App
 
-function App.new(opts) return setmetatable({ home = opts and opts.home, session = nil, auth = nil }, App) end
+function App.new(opts) return setmetatable({ home = opts and opts.home, exit = opts and opts.exit, session = nil, auth = nil }, App) end
+
+-- Work started on the OGS page (signing in, loading) must not bring the page back once the reader has gone elsewhere
+local generation = 0
+function App.abandon() generation = generation + 1 end
 
 App.go_home = AppBase.go_home
 
@@ -113,12 +119,14 @@ end
 
 --[[ A connected, signed-in session; cb(session) or cb(nil, reason).
      Asks for the name and password the first time (or when OGS refuses them). ]]
-function App:with_session(cb)
+function App:with_session(cb, gone)
     if self.session and self.session:is_open() and self.auth then return cb(self.session) end
     local function go(user, pass, save)
         if not user then return cb(nil, "cancelled") end
         Env.when_online(function()
+            if gone and gone() then return end                  -- Wi-Fi came up after the reader had gone elsewhere
             Env.with_progress("Signing in to OGS…", function()
+                if gone and gone() then return end
                 local env = Env.ogs_env()
                 env.sign_in = function()
                     local a, err = Auth.sign_in{ transport = Auth.koreader_transport(), username = user, password = pass }
@@ -248,8 +256,269 @@ function App:play(session, game_id, title, up)
     }
     ctl:open()
     local awake = Env.keep_awake_on() and Awake.start() or nil
-    local screen = GameScreen:new{ controller = ctl, on_close = function() Awake.stop(awake); up() end }
+    local screen = GameScreen:new{ controller = ctl, section = self:section(false), home_action = self:home_action(),
+        on_close = function() Awake.stop(awake); up() end }
     ctl.on_change = function() screen:update() end
+    UIManager:show(screen)
+    UIManager:setDirty(nil, "full")
+    return screen
+end
+
+-- ---------------------------------------------------------------------------
+-- The OGS page (the large layout): your running games as boards, and the OGS menu
+-- ---------------------------------------------------------------------------
+
+-- What an OGS page passes as its `section` (ui/topbar.lua). `on_page`: it is the page of games itself
+function App:section(on_page)
+    if not DeviceProfile.large() then return nil end
+    return {
+        layer = function() return self:menu_layer(on_page) end,
+        connected = on_page and function() self:load_home() end or nil,      -- Wi-Fi was switched on from the page
+    }
+end
+
+--[[ The Home icon on any OGS page leaves GOReader altogether, for KOReader's own main page, as on a DGS page (Back still reaches
+     GOReader's home). ]]
+function App:home_action()
+    if not DeviceProfile.large() then return nil end
+    self.leave_home = self.leave_home or function()
+        if not require("goreader.ui.topbar").close_pages() then return end
+        App.abandon()
+        if self.exit then self.exit() else self:go_home() end
+    end
+    return self.leave_home
+end
+
+function App:menu_layer(on_page)
+    local function refresh() if on_page then self:load_home() end end       -- after a game: the boards as they are now
+    local function nothing() end
+    local function tile(label, glyph, icon, run) return { label = label, glyph = glyph, icon = icon, stay = true, run = run } end
+    local signed_in = self:saved_login() ~= nil
+    return {
+        tile("Find a game", "plus", nil, function() self:choose_match(refresh, nothing) end),
+        tile("Watch", nil, "eye", function() if self.watcher then self.watcher:choose_filter(nothing) end end),
+        tile("Chat", nil, "chat", function() if self.watcher then self.watcher:listen_room(nil, nothing) end end),
+        tile("Past games", "history", nil, function() self:past_games() end),
+        tile(signed_in and "Sign out" or "Sign in", nil, "lock", function()
+            if not signed_in then return self:load_home(true) end
+            self:forget_login()
+            if on_page then self:show_page({}, "signed_out") end
+        end),
+    }
+end
+
+-- The board of a running game as it stands, from the data OGS sent with the list
+function App.board_of(data)
+    local ok, board = pcall(function()
+        local g = OGSGame.new()
+        if not g:load(data) then return nil end
+        return (require("goreader.app.dgs_app").thumbnail(g:to_sgf()))
+    end)
+    if ok then return board end
+end
+
+local EMPTY = {
+    signed_out = "Watch and Chat are in the menu, top right.",
+    offline = "Your games show here once you are connected.",
+    loading = "Loading your games…",
+    failed = "Your games could not be loaded.",
+    ready = "No running games. Find one in the menu, top right.",
+}
+local BANNER = {
+    signed_out = "Sign in to OGS to see your games",
+    offline = "Not connected. Tap to connect",
+    failed = "Tap to try again",
+}
+
+-- Put the page up (replacing the one showing). `state`: a key of EMPTY
+function App:show_page(games, state)
+    local GridScreen = require("goreader.ui.gridscreen")
+    local me = self.auth and self.auth.user and self.auth.user.id
+    local items, waiting = {}, 0
+    for _, g in ipairs(games or {}) do
+        local opp = (g.black.id == me) and g.white or g.black
+        if g.my_turn then waiting = waiting + 1 end
+        items[#items + 1] = {
+            id = g.id, game = g, mine = g.my_turn and true or false, title = opp.username or "?",
+            subtitle = (g.my_turn and "Your move" or "Waiting") .. (g.move_count and ("  \194\183  move " .. g.move_count) or ""),
+            board = g.data and function() return App.board_of(g.data) end or nil,
+        }
+    end
+    local screen
+    screen = GridScreen:new{
+        title = state == "ready" and string.format("OGS  \194\183  %d to move", waiting) or "OGS",
+        items = items, empty_text = EMPTY[state],
+        banner = BANNER[state] and { text = BANNER[state], on_tap = function() self:load_home(true) end } or nil,
+        section = self:section(true), home_action = self:home_action(),
+        per_page = Env.settings():get("ogs.per_page"), borders = false, checker = true,
+        buttons = { { id = "reload", label = "Reload" }, { id = "view", label = "View" } },
+        on_reload = function() self:load_home(true) end, stay_on_reload = true,
+        on_view = function() Env.choose_grid_view("ogs.per_page", function() self:show_page(games, state) end) end,
+        on_select = function(item) App.abandon(); self:open_from_page(item.game) end,
+        on_close = function() App.abandon(); self.page = nil; if self.page_up then self.page_up() end end,
+        on_leave = function() App.abandon() end,
+    }
+    local old = self.page
+    self.page = screen
+    UIManager:show(screen)
+    if old and old ~= screen and not old.closed then old.closed = true; UIManager:close(old) end
+    UIManager:setDirty(nil, "full")
+    return screen
+end
+
+-- The OGS tile: the page at once, then your games if you are signed in and connected
+function App:open_home(up)
+    App.abandon()
+    self.page_up = up or function() self:go_home() end
+    if not self:saved_login() then return self:show_page({}, "signed_out") end
+    if not Env.is_online() then return self:show_page({}, "offline") end
+    self:show_page({}, "loading")
+    self:load_home()
+end
+
+-- Sign in if need be (asking for the name and password; connecting), and load the running games onto the page
+function App:load_home(again)
+    App.abandon()
+    local visit = generation
+    local function gone() return generation ~= visit end
+    self:with_session(function(session, why)
+        if gone() then return end
+        if not session then
+            if why ~= "cancelled" then Env.info("Could not sign in: " .. tostring(why)) end
+            return self:show_page({}, why == "cancelled" and (self:saved_login() and "failed" or "signed_out") or "failed")
+        end
+        Env.with_progress("Loading your games…", function()
+            if gone() then return end
+            local games, err = self.auth:overview()
+            if gone() then return end
+            if not games and err == "not_signed_in" and again ~= "retried" then       -- the sign-in expired: once more
+                self:disconnect()
+                return self:load_home("retried")
+            end
+            if not games then
+                Env.info("Could not load your games (" .. App.error_text(err) .. ").")
+                return self:show_page({}, "failed")
+            end
+            self:show_page(games, "ready")
+        end)
+    end, gone)
+end
+
+-- A board was tapped (the page has closed): play it, and come back to the page
+function App:open_from_page(g)
+    local function back() self:show_page({}, "loading"); self:load_home() end
+    self:with_session(function(session, why)
+        if not session then
+            if why ~= "cancelled" then Env.info("Could not sign in: " .. tostring(why)) end
+            return back()
+        end
+        self:play(session, g.id, name_of(g.black) .. " vs " .. name_of(g.white), back)
+    end)
+end
+
+-- ---------------------------------------------------------------------------
+-- Past games
+-- ---------------------------------------------------------------------------
+
+-- "Resignation" and who lost, seen from your side: "Won by resignation"
+function App.result_text(g)
+    local mine = g.my_color
+    local i_lost = (mine == "B" and g.black_lost) or (mine == "W" and g.white_lost)
+    local they_lost = (mine == "B" and g.white_lost) or (mine == "W" and g.black_lost)
+    local outcome = tostring(g.outcome or ""):lower()
+    local text
+    if i_lost and not they_lost then text = "Lost"
+    elseif they_lost and not i_lost then text = "Won"
+    elseif not mine and g.black_lost ~= g.white_lost then text = g.white_lost and "Black won" or "White won"
+    else return outcome ~= "" and ("No winner (" .. outcome .. ")") or "No winner" end
+    if outcome ~= "" then text = text .. " by " .. outcome:gsub(" points?$", "") end
+    return g.annulled and (text .. " (annulled)") or text
+end
+
+function App:past_games()
+    App.abandon()
+    local visit = generation
+    local function gone() return generation ~= visit end
+    self:with_session(function(session, why)
+        if gone() then return end
+        if not session then
+            if why ~= "cancelled" then Env.info("Could not sign in: " .. tostring(why)) end
+            return
+        end
+        Env.with_progress("Loading your finished games…", function()
+            if gone() then return end
+            local games, err = self.auth:finished_games()
+            if gone() then return end
+            if not games then return Env.info("Could not load your finished games (" .. App.error_text(err) .. ").") end
+            if #games == 0 then return Env.info("You have no finished games on OGS.") end
+            self:show_past_games(games)
+        end)
+    end, gone)
+end
+
+function App:show_past_games(games)
+    local items = {}
+    for _, g in ipairs(games) do
+        local opp = (g.my_color == "B" and g.white) or g.black
+        local result = App.result_text(g)
+        items[#items + 1] = {
+            text = name_of(opp) .. "  \194\183  " .. result .. (g.width and ("  \194\183  " .. g.width .. "x" .. g.height) or ""),
+            mandatory = tostring(g.ended or ""):sub(1, 10), action = { true },
+            past = { id = g.id, opponent = opp.username or "opponent", result = result },
+        }
+    end
+    local screen = require("goreader.ui.listscreen"):new{
+        title = "OGS past games  (" .. #items .. ")", item_table = items,
+        home_action = self:home_action(), section = self:section(false),
+        onMenuSelect = function(_, item) if item.past then self:past_game(item.past) end end,
+    }
+    UIManager:show(screen)
+    return screen
+end
+
+-- One finished game: look at it, or keep it in KIFU. A copy already kept (with your notes) is never written over
+function App:past_game(row)
+    Env.choice_dialog(row.opponent .. "  \194\183  " .. row.result, { { "view", "View" }, { "save", "Save to KIFU" }, { "cancel", "Cancel" } },
+    function(choice)
+        if choice ~= "view" and choice ~= "save" then return end
+        Env.with_progress("Loading the game…", function()
+            local storage = Env.storage()
+            local path = storage.dirs.games .. "/ogs-" .. require("goreader.services.storage").sanitize(row.opponent, "opponent") .. "-" .. row.id .. ".sgf"
+            local kept = storage:read(path)
+            if choice == "save" and kept then return Env.info("This game is already in KIFU.", 3) end
+            local sgf, err = kept, nil
+            if not sgf then sgf, err = self.auth:game_sgf(row.id) end
+            if not sgf then return Env.info("Could not load the game (" .. App.error_text(err) .. ").") end
+            local function keep(text)
+                storage:ensure()
+                local ok, why = storage:write(path, text)
+                if not ok then return nil, why end
+                return path
+            end
+            if choice == "save" then
+                local ok, why = keep(sgf)
+                return Env.info(ok and "Saved to KIFU." or ("Could not save (" .. tostring(why) .. ")."), 3)
+            end
+            self:open_replay(row, sgf, keep)
+        end)
+    end)
+end
+
+-- A finished game, move by move. Notes you add are kept in KIFU
+function App:open_replay(row, sgf, keep)
+    local game = require("goreader.core.sgf").parse(sgf)
+    if not game then return Env.info("This game could not be read.") end
+    local model = require("goreader.ui.gamemodel").new{ game = game }
+    model:go_to_start_position()
+    local screen
+    local ctl = require("goreader.ui.review_controller").new{
+        model = model, title = row.opponent .. "  \194\183  replay", back_button = true, save = keep,
+        edit_note = function(initial, cb) Env.text_dialog("Note for move " .. model:state().move_number, initial, "Save note", cb, true) end,
+    }
+    ctl.on_change = function() if screen then screen:update() end end
+    screen = require("goreader.ui.reviewscreen"):new{ controller = ctl, home_action = self:home_action(), section = self:section(false),
+        choose = function(title, choices, cb) Env.choice_dialog(title, choices, cb) end,
+        show_text = function(title, text) Env.show_text(title, text) end }
     UIManager:show(screen)
     UIManager:setDirty(nil, "full")
     return screen
@@ -259,8 +528,9 @@ end
 -- Find a game
 -- ---------------------------------------------------------------------------
 
-function App:choose_match(up)
+function App:choose_match(up, cancel)
     up = up or function() self:go_home() end
+    cancel = cancel or up
     local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     local buttons = {}
@@ -270,7 +540,7 @@ function App:choose_match(up)
             Env.safe("find a game", function() self:find(m, up) end)
         end } }
     end
-    buttons[#buttons + 1] = { { text = "Cancel", callback = function() UIManager:close(dialog); up() end } }
+    buttons[#buttons + 1] = { { text = "Cancel", callback = function() UIManager:close(dialog); cancel() end } }
     dialog = ButtonDialog:new{ title = "Find a game", buttons = buttons }
     UIManager:show(dialog)
 end
@@ -295,7 +565,8 @@ function App:find(match, up)
             end,
             leave = function() screen:close() end,
         }
-        screen = GameScreen:new{ controller = ctl, on_close = function() if not ctl.found then up() end end }
+        screen = GameScreen:new{ controller = ctl, section = self:section(false), home_action = self:home_action(),
+            on_close = function() if not ctl.found then up() end end }
         ctl.on_change = function() screen:update() end
         UIManager:show(screen)
         UIManager:setDirty(nil, "full")

@@ -49,12 +49,15 @@ end
 
 function MenuTiles:getSize() return self.dimen end
 
--- nil: the top level; a list: the tiles under one of them, after a Back tile
+-- nil: the top level; a list: the tiles under one of them, after a Back tile (which goes up one level at a time)
 function MenuTiles:_show_level(children)
+    self.levels = self.levels or {}
+    if children then self.levels[#self.levels + 1] = children end
+    local under = self.levels[#self.levels]
     local tiles = {}
-    if children then
+    if under then
         tiles[1] = { label = "Back", glyph = "back", back = true }
-        for _, it in ipairs(children) do tiles[#tiles + 1] = it end
+        for _, it in ipairs(under) do tiles[#tiles + 1] = it end
     else
         for _, it in ipairs(self.items) do tiles[#tiles + 1] = it end
     end
@@ -106,6 +109,7 @@ function MenuTiles:onTap(_, ges)
         if Kit.inside(c, p.x, p.y) then
             local tile = self.tiles[i]
             if tile.back or tile.children then
+                if tile.back then table.remove(self.levels) end
                 self:_show_level(tile.children)
                 UIManager:setDirty("all", "ui")               -- the panel changed size: the page under it is drawn again too
             else

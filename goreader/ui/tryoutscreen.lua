@@ -339,8 +339,10 @@ function View:paintTo(bb, x, y)
     self.lay, self.rects = L, {}
     Kit.fill(bb, x, y, self.sw, self.sh, Kit.WHITE)
     local board, state = self.tryout:board_state()
+    local icons = { { label = "move " .. (self.tryout.start:move_number() + 1) } }
+    for _, it in ipairs(Topbar.section_icons(self) or {}) do icons[#icons + 1] = it end
     for _, r in ipairs(Topbar.paint(bb, x, y, self.sw, { title = self.title or "Try moves", back = true, home = true, goto_menu = true,
-            icons = { { label = "move " .. (self.tryout.start:move_number() + 1) } } })) do
+            icons = icons })) do
         self.rects[#self.rects + 1] = r
     end
     Kit.text_left(bb, x + L.pad, y + L.status.y + L.status.h / 2, self:status_text(state), Kit.mm(4.2), Kit.BLACK, true, self.sw - 2 * L.pad)
@@ -463,8 +465,9 @@ function View:onTap(_, ges)
         if Kit.inside(r, p.x, p.y) then
             if r.enabled == false then return true end
             if r.id == "back" then return self:close() end
-            if r.id == "home" then if Topbar.hooks.home then Topbar.leave(self, Topbar.hooks.home) end; return true end
-            if r.id == "goto" then Topbar.goto_menu(function(fn) Topbar.leave(self, fn) end); return true end
+            if r.id == "home" then local home = self.home_action or Topbar.hooks.home; if home then Topbar.leave(self, home) end; return true end
+            if r.id == "goto" then Topbar.goto_menu(function(fn) Topbar.leave(self, fn) end, self.section); return true end
+            if r.id == "wifi" then Topbar.tap_wifi(self); return true end
             self:button(r.id)
             self:update()
             return true
@@ -499,5 +502,7 @@ function View:close()
     if self.on_close then Kit.safe(self.on_close) end
     return true
 end
+
+Topbar.network_handlers(View)
 
 return View

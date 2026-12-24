@@ -56,6 +56,27 @@ function Store:has_list()
     return ok and type(t) == "table" and type(t.games) == "table"
 end
 
+--[[ Messages the reader has marked as read here. Kept on the reader as well as told to DGS, because DGS will not move one that
+     is still waiting for a reply, and it must not come back as new. ]]
+function Store:mail_read()
+    local text = self.storage:read((self.games_path:gsub("dgs%-games%.json$", "dgs-mail-read.json")))
+    local ok, t = pcall(json.decode, text or "")
+    local set = {}
+    if ok and type(t) == "table" then for _, id in ipairs(t) do set[tonumber(id) or id] = true end end
+    return set
+end
+
+function Store:mark_mail_read(ids)
+    local set = self:mail_read()
+    for _, id in ipairs(ids) do set[tonumber(id) or id] = true end
+    local list = {}
+    for id in pairs(set) do list[#list + 1] = id end
+    table.sort(list, function(a, b) return tostring(a) > tostring(b) end)
+    while #list > 300 do list[#list] = nil end                     -- only the recent ones matter
+    local ok, text = pcall(json.encode, list)
+    if ok then return self.storage:write((self.games_path:gsub("dgs%-games%.json$", "dgs-mail-read.json")), text) end
+end
+
 --[[ Games saved before the tag existed: give each dgs-*.sgf the "dgs" tag, once (remembered in the index). Returns how many. ]]
 function Store:tag_existing()
     if not self.tags then return 0 end

@@ -404,6 +404,7 @@ end
 function GameScreen:_paint_strip(bb, x, y, st)
     local icons = {}
     if st.counter and st.counter ~= "" then icons[1] = { label = st.counter } end
+    for _, it in ipairs(Topbar.section_icons(self) or {}) do icons[#icons + 1] = it end
     self._rects.strip = Topbar.paint(bb, x, y, self.sw, { title = st.title, back = true, home = true, goto_menu = true, icons = icons })
     self._rects.back, self._rects.menu = nil, nil
 end
@@ -595,8 +596,9 @@ function GameScreen:onTap(_, ges)
             if p.x >= b.x and p.x < b.x + b.w and p.y >= b.y and p.y < b.y + b.h then
                 if b.enabled == false then return true end
                 if b.id == "back" then return self:do_back()
-                elseif b.id == "home" then if Topbar.hooks.home then self:_leave(Topbar.hooks.home) end
-                elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_leave(fn) end)
+                elseif b.id == "home" then local home = self.home_action or Topbar.hooks.home; if home then self:_leave(home) end
+                elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_leave(fn) end, self.section)
+                elseif b.id == "wifi" then Topbar.tap_wifi(self)
                 else self:_act(function() self.controller:button(b.id) end) end
                 return true
             end
@@ -675,5 +677,7 @@ function GameScreen:close()
     UIManager:setDirty("all", "full")
     if self.on_close then Kit.safe(self.on_close) end
 end
+
+Topbar.network_handlers(GameScreen)
 
 return GameScreen

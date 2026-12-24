@@ -39,13 +39,18 @@ function App:with_session(cb)
     end)
 end
 
+--[[ The network is looked at first, without waiting for KOReader to call itself online (a broken name lookup would stop it ever
+     doing so); OGS is tried only when names can be looked up. The whole report is kept in .goreader/network-report.txt, so it
+     can be read over USB. ]]
 function App:connection_test(up)
     up = up or function() self:go_home() end
-    Env.when_online(function()
-        Env.with_progress("Testing the connection to OGS…", function()
+    Env.with_progress("Testing the network… (up to a minute when something is wrong)", function()
+        local NetReport = require("goreader.services.netreport")
+        local net = NetReport.run(NetReport.koreader_env())
+        local verdict, ogs = net.verdict, nil
+        if net.names_ok then
             local s = Session.new(Env.ogs_env())
             local ok, why = s:open()
-            local verdict
             if ok then
                 local games, gerr
                 local t0 = require("socket").gettime()
@@ -59,11 +64,18 @@ function App:connection_test(up)
                 verdict = "All good: OGS can be reached from this device."
                 self.session = s
             else
-                verdict = "Could not connect: " .. tostring(why)
+                verdict = "Could not connect to OGS: " .. tostring(why)
                 s:close()
             end
-            Env.show_text("OGS connection test", verdict .. "\n\n" .. s:report(), up)
+            ogs = s:report()
+        end
+        local text = verdict .. "\n\nNetwork\n" .. table.concat(net.lines, "\n") .. (ogs and ("\n\nOGS\n" .. ogs) or "")
+        Env.safe("keep the network report", function()
+            local storage = Env.storage()
+            storage:ensure()
+            storage:write(storage.root .. "/network-report.txt", os.date("%Y-%m-%d %H:%M") .. "\n" .. text .. "\n")
         end)
+        Env.show_text("Connection test", text, up)
     end)
 end
 
@@ -125,7 +137,8 @@ function App:watch(session, game, up)
                                 save = function(name, sgf, path) local p, err = Env.storage():save_game(sgf, name, path); if p then return true, p end return nil, err end }
     ctl:open()
     local awake = Env.keep_awake_on() and Awake.start() or nil
-    local screen = GameScreen:new{ controller = ctl, on_close = function() Awake.stop(awake); up() end }
+    local screen = GameScreen:new{ controller = ctl, section = self.section and self.section() or nil,
+        home_action = self.home_action and self.home_action() or nil, on_close = function() Awake.stop(awake); up() end }
     ctl.on_change = function() screen:update() end
     UIManager:show(screen)
     UIManager:setDirty(nil, "full")

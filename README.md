@@ -1,6 +1,6 @@
 # GOReader (beta) for KOReader
 
-**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.7.1-beta.**
+**A Go (weiqi / baduk) plugin for KOReader, built for e-ink readers. Version 0.2.8-beta.**
 
 > **BETA WARNING.** This is beta software. It is tested on a Kobo Elipsa 2E and a Kobo Forma and on a desktop test set, and on
 > nothing else. Expect rough edges, and keep a copy of your saved games (the `.goreader` and `GOReader` folders) before you
@@ -36,6 +36,19 @@ A home screen of tiles (open it from KOReader's main menu, first entry: **GORead
 Optional features, off until switched on in **Settings > Optional features**:
 **Dragon Go Server** (your games, play with a confirm step) and the **Joseki dictionary** (experimental beta).
 
+## Online pages on the Kobo Elipsa 2E
+
+The Dragon Go Server and OGS pages have a Wi-Fi switch at the top and their own menu in the corner, with **GOReader →** for the
+main menu. Home leaves for KOReader's main page.
+
+* **Dragon Go Server:** your current games, with a bar above them when there are messages (invitations, game results, private
+  messages). Read, reply, accept or decline, mark as read and delete; board diagrams in messages are drawn. The menu has Mail,
+  Past games (view, or save to KIFU) and Add game (open games you can join).
+* **OGS:** your running games as boards; the menu has Find a game, Watch, Chat, Past games and Sign in or out.
+
+If games will not load, **Settings > More > Connection test** says what is wrong with the network and keeps the report in
+`.goreader/network-report.txt`.
+
 ## ZenOS
 
 With [ZenOS](https://github.com/xZenLabs/zen-os) installed, GOReader offers a **GOReader** widget for ZenOS's Home page: turn
@@ -54,7 +67,7 @@ Open a Go book from KOReader's file browser, its history or ZenOS and it opens h
 to copy books into, and nothing is moved. Prepared copies are kept in a hidden folder (`.goreader/books`). The Go books page lists
 what GOReader has found. If a scan finds none, it says which folders it looked in and how many EPUB files it saw in each.
 Settings > Use GOReader for all Go Books turns the automatic opening off.
-On a large screen (Kobo Elipsa 2E), a Go book open in GOReader shows a small open book with a Go diagram in a corner of each page; a tap on it opens GOReader's menu over the page. Settings > Go book corner chooses the corner or turns it off. With it on, each book you open is checked once by looking inside it for Go diagrams, and a Go book gets a prepared copy the first time, so those first opens can take longer (the answer is remembered; game files are not scanned).
+On a large screen (Kobo Elipsa 2E), a Go book open in GOReader shows GOReader's menu icon in a corner of each page; a tap on it opens the menu over the page. Settings > Go book corner chooses the corner or turns it off. With it on, each book you open is checked once by looking inside it for Go diagrams, and a Go book gets a prepared copy the first time, so those first opens can take longer (the answer is remembered; game files are not scanned).
 
 ## Install
 

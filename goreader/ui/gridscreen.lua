@@ -41,7 +41,7 @@ local Topbar         = require("goreader.ui.topbar")
 local Grid = InputContainer:extend{
     name = "goreader_grid", title = "", items = {}, cols = 2, rows = 3,
     page = 1, on_select = nil, on_list = nil, on_reload = nil, on_close = nil,
-    buttons = nil, on_button = nil, per_page = nil, on_view = nil, checker = false, compact = false, borders = true, header_button = nil, on_header = nil, title_scale = 1, subtitle_scale = 1, empty_text = nil,
+    buttons = nil, on_button = nil, per_page = nil, on_view = nil, checker = false, compact = false, borders = true, header_button = nil, on_header = nil, on_mail = nil, home_action = nil, section = nil, banner = nil, title_scale = 1, subtitle_scale = 1, empty_text = nil,
 }
 
 --[[ Pure layout. Returns { header, footer, cells = { {x,y,w,h, board = {x,y,w}, caption = {x,y,w,h}} ... }, per_page } ]]
@@ -137,12 +137,50 @@ function Grid:init()
         local view = Grid.VIEWS[rawget(self, "per_page") or 0]
         if view then cols, rows = view[1], view[2] end                               -- or a games-per-page view
         self.cols, self.rows = cols, rows
-        self.lay = Grid.layout_large(self.sw, self.sh, cols, rows, Kit.mm, rawget(self, "portrait"))
-    else
-        self.lay = Grid.layout(self.sw, self.sh, self.cols, self.rows, Kit.dp)
     end
+    self:_layout()
     self._rects = { cells = {}, buttons = {} }
     self.buttons = self.buttons or { { id = "list", label = "List" }, { id = "reload", label = "Reload" } }
+end
+
+--[[ Where everything goes. A banner (a bar with a few words that can be tapped, above the games) takes its room from the games: the page is
+     laid out a little shorter and moved down under it. ]]
+function Grid:_layout()
+    local bh = self.banner and (DeviceProfile.large() and Kit.mm(11) or Kit.dp(56)) or 0
+    local lay
+    if DeviceProfile.large() then
+        lay = Grid.layout_large(self.sw, self.sh - bh, self.cols, self.rows, Kit.mm, rawget(self, "portrait"))
+    else
+        lay = Grid.layout(self.sw, self.sh - bh, self.cols, self.rows, Kit.dp)
+    end
+    if bh > 0 then
+        for _, cell in ipairs(lay.cells) do
+            cell.y = cell.y + bh
+            if cell.board then cell.board.y = cell.board.y + bh end
+            if cell.caption then cell.caption.y = cell.caption.y + bh end
+        end
+        if lay.footer then lay.footer.y = lay.footer.y + bh end
+        lay.banner = { x = 0, y = lay.header and lay.header.h or 0, w = self.sw, h = bh }
+    end
+    self.lay = lay
+end
+
+-- Put a banner up, change it or take it away
+function Grid:set_banner(banner)
+    self.banner = banner
+    self:_layout()
+    self.page = math.min(self.page, self:page_count())
+    UIManager:setDirty(self, "ui")
+end
+
+function Grid:_paint_banner(bb, x, y)
+    local B = self.lay.banner
+    self._rects.banner = nil
+    if not (B and self.banner) then return end
+    Kit.fill(bb, x + B.x, y + B.y, B.w, B.h, Kit.BLACK)
+    local px = math.floor(B.h * 0.4)
+    Kit.text_centered(bb, x + B.x + B.w / 2, y + B.y + B.h / 2, Kit.fit(bb, self.banner.text, px, B.w - px, true), px, Kit.WHITE, true)
+    self._rects.banner = { x = x + B.x, y = y + B.y, w = B.w, h = B.h }
 end
 
 function Grid:page_count() return math.max(1, math.ceil(#self.items / self.lay.per_page)) end
@@ -329,6 +367,7 @@ function Grid:paintTo(bb, x, y)
     local L = self.lay
     Kit.fill(bb, x, y, self.sw, self.sh, Kit.WHITE)
     self._rects = { cells = {}, buttons = {} }
+    self:_paint_banner(bb, x, y)
 
     if L.large then
         self:_paint_topbar(bb, x, y)
@@ -392,7 +431,7 @@ function Grid:_paint_topbar(bb, x, y)
         { sep = true },
     }
     for _, b in ipairs(self.buttons) do
-        icons[#icons + 1] = { id = b.id, glyph = b.icon or ICON_FOR[b.id] or "menu", style = b.style, enabled = b.enabled }
+        icons[#icons + 1] = { id = b.id, glyph = b.icon or ICON_FOR[b.id] or "menu", style = b.style, enabled = b.enabled, badge = b.badge }
     end
     if self.filter_menu then
         -- the funnel, just before the last icon; framed while only some of the games are being shown
@@ -403,7 +442,7 @@ function Grid:_paint_topbar(bb, x, y)
     if self.header_button then icons[#icons + 1] = { id = "header", glyph = "plus" } end
     local title = self.title
     if self.selecting then title = "Select games to delete" end
-    local rects = Topbar.paint(bb, x, y, self.sw, { title = title, back = true, home = true, goto_menu = true })
+    local rects = Topbar.paint(bb, x, y, self.sw, { title = title, back = true, home = true, goto_menu = true, icons = Topbar.section_icons(self) })
     local f = self.lay.footer
     local row = self.selecting and self:_paint_select_row(bb, x, y + f.y, icons) or Topbar.paint_bottom(bb, x, y + f.y, self.sw, { icons = icons })
     for _, r in ipairs(row) do rects[#rects + 1] = r end
@@ -543,6 +582,11 @@ function Grid:onTap(_, ges)
         if self.on_header then self:_leave(self.on_header) end
         return true
     end
+    local bn = self._rects.banner
+    if bn and Kit.hit({ bn }, p.x, p.y) then
+        if self.banner and self.banner.on_tap then Kit.safe(self.banner.on_tap) end
+        return true
+    end
     local b = Kit.hit(self._rects.buttons, p.x, p.y)
     if b then
         if b.enabled == false or b.id == "page" then return true end
@@ -552,13 +596,15 @@ function Grid:onTap(_, ges)
         elseif b.id == "select_cancel" then self:set_selecting(false)
         elseif b.id == "select_delete" then
             if self.on_delete_selected then Kit.safe(function() self.on_delete_selected(self:selected_items()) end) end
-        elseif b.id == "home" then if Topbar.hooks.home then self:_going(Topbar.hooks.home) end
-        elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_going(fn) end)
+        elseif b.id == "home" then local home = self.home_action or Topbar.hooks.home; if home then self:_going(home) end
+        elseif b.id == "goto" then Topbar.goto_menu(function(fn) self:_going(fn) end, self.section)
+        elseif b.id == "wifi" then Topbar.tap_wifi(self)
         elseif b.id == "header" then if self.on_header then self:_leave(self.on_header) end
         elseif b.id == "prev" then self:goto_page(self.page - 1)
         elseif b.id == "next" then self:goto_page(self.page + 1)
         elseif b.id == "delete" and rawget(self, "on_delete_selected") and self.lay.large then self:set_selecting(true)
         elseif b.id == "view" and self.on_view then self:_leave(self.on_view)
+        elseif b.id == "mail" and self.on_mail then Kit.safe(self.on_mail)            -- the messages open over this page
         else
             local fn = (self.on_button and function() self.on_button(b.id) end)
                 or (b.id == "list" and self.on_list) or (b.id == "reload" and self.on_reload)
@@ -618,5 +664,7 @@ function Grid:close()
     UIManager:setDirty("all", "full")
     if self.on_close then Kit.safe(self.on_close) end
 end
+
+Topbar.network_handlers(Grid)
 
 return Grid

@@ -125,52 +125,10 @@ PICTURES.kifu = function(d)
     end
 end
 
--- An open book with a Go diagram, in grey, on its left page (Elipsa only, so not among NAMES): the Go book corner, in Settings and on the page.
--- The pages are drawn with curved lines: the outer edges of the pages rise from the spine, fanned pages show above them, a ribbon hangs below.
-PICTURES.gobook = function(d)
+-- GOReader's menu icon (the one at the top right of its pages) as a tile picture (Elipsa only, not among NAMES): the Go book corner in Settings
+PICTURES.boardmenu = function(d)
     local bb, u = d.bb, d.u
-    local size = u(100, nil, true)
-    local ow = math.max(2, math.floor(size * 0.035))                       -- the outline
-    local fine = math.max(1, math.floor(size * 0.012))                     -- the fine lines of the diagram
-    local function px(x, y) return u(x), u(y, true) end
-    local function curve(x0, y0, cx, cy, x1, y1, wd, c)                    -- a quadratic curve as a run of short lines
-        local steps = 28
-        local lx, ly = px(x0, y0)
-        for k = 1, steps do
-            local t = k / steps
-            local x = (1 - t) ^ 2 * x0 + 2 * (1 - t) * t * cx + t ^ 2 * x1
-            local y = (1 - t) ^ 2 * y0 + 2 * (1 - t) * t * cy + t ^ 2 * y1
-            local nx, ny = px(x, y)
-            line(bb, lx, ly, nx, ny, wd, c)
-            lx, ly = nx, ny
-        end
-    end
-    local function seg(x0, y0, x1, y1, wd, c) local ax, ay = px(x0, y0); local bx, by = px(x1, y1); line(bb, ax, ay, bx, by, wd, c) end
-    for _, m in ipairs({ -1, 1 }) do                                       -- m = -1: the left page, 1: the right
-        local function X(x) return 50 + m * x end
-        curve(X(0), 36, X(22), 26, X(42), 22, ow, Kit.BLACK)               -- the top of the page rises toward the outside
-        seg(X(42), 22, X(42), 66, ow, Kit.BLACK)                           -- the outer edge
-        curve(X(42), 66, X(22), 64, X(0), 78, ow, Kit.BLACK)               -- the foot of the page dips to the spine
-        curve(X(36), 16, X(20), 12, X(3), 27, ow, Kit.BLACK)               -- a fanned page above
-        seg(X(36), 16, X(36), 23, ow, Kit.BLACK)
-        curve(X(44), 72, X(24), 72, X(0), 88, ow, Kit.BLACK)               -- the cover under the page, meeting at the spine
-    end
-    seg(50, 36, 50, 78, ow, Kit.BLACK)                                     -- the spine
-    local rx, ry = px(60, 82)                                              -- the ribbon
-    bb:paintRect(math.floor(rx), math.floor(ry), math.max(2, math.floor(u(6, nil, true))), math.floor(u(14, nil, true)), Kit.BLACK)
-    for _, y in ipairs({ 40, 49, 58 }) do seg(58, y, 88, y - 5, fine, Kit.MID) end    -- lines of text on the right page, rising with it
-    -- the diagram, all in grey: a panel, fine lines, a dark stone and rings
-    local ax, ay = px(13, 38)
-    bb:paintRect(math.floor(ax), math.floor(ay), math.floor(u(31, nil, true)), math.floor(u(27, nil, true)), Kit.LIGHT)
-    for _, v in ipairs({ 45, 52, 59 }) do seg(13, v, 44, v, fine, Kit.GRAY) end
-    for _, v in ipairs({ 21, 28.5, 36 }) do seg(v, 38, v, 65, fine, Kit.GRAY) end
-    local function stone(x, y, dark)
-        local cx, cy = px(x, y)
-        local r = math.max(2, math.floor(u(4.2, nil, true)))
-        bb:paintCircle(math.floor(cx), math.floor(cy), r, Kit.GRAY)
-        bb:paintCircle(math.floor(cx), math.floor(cy), math.max(1, r - fine), dark and Kit.DARK or Kit.WHITE)
-    end
-    stone(28.5, 52, true); stone(36, 52, false); stone(28.5, 59, false); stone(21, 59, true)
+    require("goreader.ui.topbar").glyph(bb, "boardmenu", u(0), u(0, true), u(100, nil, true), Kit.BLACK)
 end
 
 -- A doorway with an arrow going out of it (Elipsa only, so not among NAMES): Exit book, in the menu over a Go book's page
@@ -714,7 +672,7 @@ PICTURES.board2d = function(d)
 end
 
 Icons.NAMES = {}
-for name in pairs(PICTURES) do if name ~= "goboard" and name ~= "board2d" and name ~= "localsend" and name ~= "bowl" and name ~= "kifu" and name ~= "more" and name ~= "gobook" and name ~= "exit" and name ~= "gobooks" then Icons.NAMES[#Icons.NAMES + 1] = name end end        -- the Elipsa's own: not in the Forma's set
+for name in pairs(PICTURES) do if name ~= "goboard" and name ~= "board2d" and name ~= "localsend" and name ~= "bowl" and name ~= "kifu" and name ~= "more" and name ~= "boardmenu" and name ~= "exit" and name ~= "gobooks" then Icons.NAMES[#Icons.NAMES + 1] = name end end        -- the Elipsa's own: not in the Forma's set
 table.sort(Icons.NAMES)
 
 function Icons.draw(bb, name, x, y, size, bg, fg)

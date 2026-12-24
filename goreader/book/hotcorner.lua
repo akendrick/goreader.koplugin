@@ -1,11 +1,12 @@
 --[[
-    goreader/book/hotcorner.lua - the hot corner of a Go book (the Elipsa): a small open book with a Go diagram in one corner of the page. A tap on it
+    goreader/book/hotcorner.lua - the hot corner of a Go book (the Elipsa): GOReader's menu icon (the small board with two stones that is at the
+    top right of its own pages), drawn the same size in one corner of the page. A tap on it
     opens GOReader's menu (the home tiles, in a panel over the page) so the reader can go to Play, OGS, Settings and back without
     closing the book. Settings: books.corner_on (on by default) and books.corner (top right by default).
 
         HotCorner.rect(corner, sw, sh, mm)            -> { x, y, w, h } of the picture, in screen pixels (pure)
         HotCorner.touch(corner, sw, sh, mm)           -> the same rectangle, grown to a finger-sized target (pure)
-        HotCorner.paint(bb, x, y, rect, draw)         -> draws the white square, its border and the picture
+        HotCorner.paint(bb, x, y, rect, draw)         -> draws the white square and the icon
         HotCorner.install{ ui, Env, Screen, Icons, open_menu, Kit }   -> true when installed
 
     The picture is drawn by a KOReader view module (it is painted with the page, so it comes back with every page turn), and a tap
@@ -17,7 +18,7 @@ local HotCorner = {}
 
 HotCorner.CORNERS = { "top_right", "top_left", "bottom_right", "bottom_left" }
 HotCorner.NAMES = { top_right = "Top right", top_left = "Top left", bottom_right = "Bottom right", bottom_left = "Bottom left" }
-HotCorner.SIZE_MM = 8          -- the square
+HotCorner.SIZE_MM = 10         -- the square: the icon in it comes out the size of the one in GOReader's top strip
 HotCorner.EDGE_MM = 1.5        -- its distance from the edges of the screen
 HotCorner.GROW_MM = 3          -- the touch target is this much larger all round
 
@@ -48,11 +49,10 @@ function HotCorner.current(settings)
     return "top_right"
 end
 
--- White square, black border, the picture inside it. draw(bb, x, y, size) draws the picture.
+-- White square (so the page does not show through), the icon inside it: it has its own frame. draw(bb, x, y, size) draws it.
 function HotCorner.paint(bb, x, y, rect, draw, kit)
     local px, py = x + rect.x, y + rect.y
-    kit.fill(bb, px, py, rect.w, rect.h, kit.BLACK)
-    kit.fill(bb, px + 2, py + 2, rect.w - 4, rect.h - 4, kit.WHITE)
+    kit.fill(bb, px, py, rect.w, rect.h, kit.WHITE)
     local inner = rect.w - 8
     draw(bb, px + 4, py + 4, inner)
 end

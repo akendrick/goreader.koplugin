@@ -134,6 +134,12 @@ end
 GLYPHS.grid = function(g)
     for _, p in ipairs({ { 14, 14 }, { 54, 14 }, { 14, 54 }, { 54, 54 } }) do g.frame(p[1], p[2], 32, 32) end
 end
+GLYPHS.mail = function(g) g.frame(8, 24, 84, 56); g.line(10, 26, 50, 56); g.line(50, 56, 90, 26) end   -- an envelope: messages
+GLYPHS.forward = function(g) g.line(28, 50, 74, 50); g.line(74, 50, 50, 26); g.line(74, 50, 50, 74) end   -- on to the main menu
+GLYPHS.history = function(g)                       -- a clock face: past games
+    g.disc(50, 50, 40); g.disc(50, 50, 31, Kit.WHITE)
+    g.line(50, 50, 50, 26); g.line(50, 50, 68, 60)
+end
 GLYPHS.plus = function(g) g.rect(44, 14, 12, 72); g.rect(14, 44, 72, 12) end
 GLYPHS.check = function(g) g.line(18, 54, 40, 76); g.line(40, 76, 84, 26) end
 -- Submit and go on to the next game: a small check mark, then an arrow
@@ -376,7 +382,7 @@ function Topbar.paint_bottom(bb, x, y, w, spec)
             local px = label_px()
             Kit.text_centered(bb, sx + slot / 2, y + h / 2 + 1, it.label, px, Kit.BLACK, true)
         else
-            Topbar.icon(bb, it.glyph or it.id, sx, y + 2, slot, h - 2, it.enabled, nil, it.on)
+            Topbar.icon(bb, it.glyph or it.id, sx, y + 2, slot, h - 2, it.enabled, it.badge, it.on)
             rects[#rects + 1] = { id = it.id, x = sx, y = y, w = slot, h = h, enabled = it.enabled ~= false }
         end
     end
@@ -435,10 +441,97 @@ function Topbar.leave(screen, fn, pre)
     if fn then Kit.safe(fn) end
 end
 
+-- ---------------------------------------------------------------------------
+-- Sections (Dragon Go Server, OGS)
+--   A page of a section has `section = { layer = fn() -> tiles, connected = fn() }`: a Wi-Fi switch in its top strip, and the
+--   section's own tiles in the corner menu, with an arrow on to GOReader's main menu. `connected` (optional) is what the page
+--   does when the reader has switched Wi-Fi on from it and the connection is up.
+-- ---------------------------------------------------------------------------
+
+local function env() return require("goreader.app.env") end
+
+-- The icons a section page has in its top strip (nil on other pages)
+function Topbar.section_icons(screen)
+    if not screen.section then return nil end
+    return { { id = "wifi", picture = "wifi", tint = (not env().wifi_on()) and "light" or nil } }      -- black: on; gray: off
+end
+
+-- Wi-Fi came up or went down: the icon is drawn again, and the page does what it was waiting to do
+function Topbar.network_changed(screen)
+    if screen.closed or not screen.section then return end
+    require("ui/uimanager"):setDirty(screen, "ui")
+    if screen.wifi_asked and env().is_online() then
+        screen.wifi_asked = nil
+        if screen.section.connected then Kit.safe(screen.section.connected) end
+    end
+end
+
+function Topbar.tap_wifi(screen)
+    screen.wifi_asked = not env().wifi_on()
+    env().safe("wi-fi", function() env().toggle_wifi(function() Topbar.network_changed(screen) end) end)
+    require("ui/uimanager"):setDirty(screen, "ui")
+end
+
+-- KOReader tells every window when the connection comes and goes: a section page draws its switch again
+function Topbar.network_handlers(class)
+    class.onNetworkConnected = function(self) Topbar.network_changed(self) end
+    class.onNetworkDisconnected = function(self) Topbar.network_changed(self) end
+end
+
+-- GOReader's own pages (not its home tiles), which can lie on top of one another once a section menu has opened one
+local PAGES = { goreader_grid = true, goreader_listscreen = true, goreader_messageview = true, goreader_gamescreen = true,
+                goreader_reviewscreen = true, goreader_tryoutscreen = true }
+
+--[[ Close every page that is up, topmost first, the way Back would have (so each tidies up), before going somewhere else
+     altogether. Returns false when a page would not close (its notes could not be saved). ]]
+function Topbar.close_pages()
+    local UIManager = require("ui/uimanager")
+    local tried = {}
+    for _ = 1, 16 do
+        local page
+        local stack = UIManager._window_stack or {}
+        for i = #stack, 1, -1 do
+            local w = stack[i].widget
+            if w and PAGES[w.name] and not w.closed and not tried[w] then page = w; break end
+        end
+        if not page then return true end
+        tried[page] = true
+        if page.name == "goreader_grid" then page:_going(function() end)
+        elseif page.name == "goreader_messageview" then page:close(function() end)
+        elseif page._leave then page:_leave(nil)
+        else Topbar.leave(page, nil) end
+        if not page.closed then return false end
+    end
+    return true
+end
+
+-- The main menu's tiles, reached from a section's menu: going to one of them closes every section page first
+local function closing_all(tiles)
+    local out = {}
+    for i, t in ipairs(tiles) do
+        local copy = {}
+        for k, v in pairs(t) do copy[k] = v end
+        if t.children then copy.children = closing_all(t.children)
+        elseif not t.stay then copy.run = function() if Topbar.close_pages() then t.run() end end end
+        out[i] = copy
+    end
+    return out
+end
+
+-- The tiles the corner menu shows on a page: the section's own with an arrow to the rest, else the home screen's
+function Topbar.menu_tiles(section)
+    local tiles = Topbar.hooks.menu and Topbar.hooks.menu() or {}
+    if not (section and section.layer) then return tiles end
+    local own = {}
+    for _, t in ipairs(section.layer()) do own[#own + 1] = t end
+    if #tiles > 0 then own[#own + 1] = { label = "GOReader", glyph = "forward", children = closing_all(tiles) } end
+    return own
+end
+
 -- The menu: the home screen's tiles in a small panel under the icon (ui/menutiles.lua); without them, a list: Home, then every
 -- place GOReader can go. `leave(fn)` closes the page showing and then runs fn.
-function Topbar.goto_menu(leave)
-    local tiles = Topbar.hooks.menu and Topbar.hooks.menu() or {}
+function Topbar.goto_menu(leave, section)
+    local tiles = Topbar.menu_tiles(section)
     if #tiles > 0 then
         require("ui/uimanager"):show(require("goreader.ui.menutiles"):new{ items = tiles, leave = leave })
         return

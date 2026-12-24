@@ -22,7 +22,7 @@ local Topbar         = require("goreader.ui.topbar")
 
 local ListScreen = InputContainer:extend{
     name = "goreader_listscreen", covers_fullscreen = true,
-    title = "", item_table = nil, onMenuSelect = nil, close_callback = nil, page = 1,
+    title = "", item_table = nil, onMenuSelect = nil, close_callback = nil, page = 1, section = nil,
 }
 
 ListScreen.ROW_MM = 12
@@ -36,13 +36,24 @@ function ListScreen:init()
     self.sw, self.sh = Screen:getWidth(), Screen:getHeight()
     self.dimen = Geom:new{ x = 0, y = 0, w = self.sw, h = self.sh }
     self.ges_events = { Tap = { GestureRange:new{ ges = "tap", range = self.dimen } } }
-    self.key_events = { Close = { { "Back" } } }
+    self.key_events = {                                          -- the Forma's page buttons; a reader without them is unaffected
+        Close = { { "Back" } },
+        Next = { { { "RPgFwd", "LPgFwd" } }, event = "NavKey", args = "next" },
+        Prev = { { { "RPgBack", "LPgBack" } }, event = "NavKey", args = "prev" },
+    }
     self.item_table = self.item_table or {}
     self.per = ListScreen.per_page(self.sh, Kit.mm)
     self.rects = {}
 end
 
 function ListScreen:getSize() return self.dimen end
+
+-- A page button turns the page of the list
+function ListScreen:onNavKey(dir)
+    local p = math.max(1, math.min(self:page_count(), self.page + (dir == "next" and 1 or -1)))
+    if p ~= self.page then self.page = p; self:refresh() end
+    return true
+end
 
 function ListScreen:page_count() return math.max(1, math.ceil(#self.item_table / self.per)) end
 
@@ -55,7 +66,8 @@ function ListScreen:paintTo(bb, x, y)
     local mm, sw, sh = Kit.mm, self.sw, self.sh
     self.rects = {}
     Kit.fill(bb, x, y, sw, sh, Kit.WHITE)
-    for _, r in ipairs(Topbar.paint(bb, x, y, sw, { title = self.title, back = true, home = true, goto_menu = true, close = true })) do
+    for _, r in ipairs(Topbar.paint(bb, x, y, sw, { title = self.title, back = true, home = true, goto_menu = true, close = true,
+            icons = Topbar.section_icons(self) })) do
         self.rects[#self.rects + 1] = r
     end
     local top = Topbar.height(mm)
@@ -102,8 +114,9 @@ function ListScreen:onTap(_, ges)
         if Kit.inside(r, p.x, p.y) and r.enabled ~= false then
             local id = r.id
             if id == "back" or id == "close" then self:close()
-            elseif id == "home" then Topbar.leave(self, function() if Topbar.hooks.home then Topbar.hooks.home() end end)
-            elseif id == "goto" then Topbar.goto_menu(function(fn) Topbar.leave(self, fn) end)
+            elseif id == "home" then Topbar.leave(self, function() local home = self.home_action or Topbar.hooks.home; if home then home() end end)
+            elseif id == "goto" then Topbar.goto_menu(function(fn) Topbar.leave(self, fn) end, self.section)
+            elseif id == "wifi" then Topbar.tap_wifi(self)
             elseif id == "prev" and self.page > 1 then self.page = self.page - 1; self:refresh()
             elseif id == "next" and self.page < self:page_count() then self.page = self.page + 1; self:refresh() end
             return true
@@ -117,5 +130,7 @@ function ListScreen:onTap(_, ges)
     end
     return true
 end
+
+Topbar.network_handlers(ListScreen)
 
 return ListScreen

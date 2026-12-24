@@ -42,7 +42,7 @@ local View = InputContainer:extend{ name = "goreader_reviewscreen", covers_fulls
 
 local clamp = Kit.clamp
 local BAR_CELLS = 2.2                          -- the start bar of the tree: this many cells wide, as tall as the tree
-local PANEL_MIN_MM = 58                        -- the least room for the tree or the commentary
+local PANEL_MIN_MM = 40                        -- the least room for the tree or the commentary: the board gets the width first
 local SIDE_MM = 4.5                            -- the strip at each side of the board, with its small light grey chevron
 
 -- ---------------------------------------------------------------------------
@@ -79,7 +79,11 @@ function View:init()
     self.ges_events.Hold = { GestureRange:new{ ges = "hold", range = self.dimen } }
     self.ges_events.CommentSwipe = { GestureRange:new{ ges = "swipe", range = self.panel_geom } }
     self.ges_events.CommentTwoTap = { GestureRange:new{ ges = "two_finger_tap", range = self.panel_geom } }
-    self.key_events = { Close = { { "Back" } } }
+    self.key_events = {                                          -- the Forma's page buttons; a reader without them is unaffected
+        Close = { { "Back" } },
+        Next = { { { "RPgFwd", "LPgFwd" } }, event = "NavKey", args = "next" },
+        Prev = { { { "RPgBack", "LPgBack" } }, event = "NavKey", args = "prev" },
+    }
     self.view = self.view or "tree"
     self.zoom, self.manual, self.c0, self.r0, self.cscroll = 1, false, 0, 0, 0
     self.rects, self.nodes = {}, {}
@@ -576,7 +580,10 @@ function View:_paint_buttons(bb, x, y, B, st)
                 local sx = bx + (k - 1) * sw
                 local sel = seg.id == it.active
                 Kit.fill(bb, sx + 3, by + 3, sw - ((k == #it.segments) and 6 or 3), h - 6, sel and Kit.BLACK or Kit.LIGHT)
-                Kit.text_centered(bb, sx + sw / 2, by + h / 2, seg.label, Kit.mm(2.7), sel and Kit.WHITE or Kit.GRAY, true)
+                local px, room = Kit.mm(2.7), sw - Kit.mm(1.4)                -- a long word is drawn a little smaller, never cut
+                local tw = Kit.text_width(bb, seg.label, px, true)
+                if tw > room then px = math.max(Kit.mm(1.9), math.floor(px * room / tw)) end
+                Kit.text_centered(bb, sx + sw / 2, by + h / 2, seg.label, px, sel and Kit.WHITE or Kit.GRAY, true)
                 if k > 1 then Kit.fill(bb, sx, by + 3, 2, h - 6, Kit.BLACK) end
                 self.rects[#self.rects + 1] = { id = "view_" .. seg.id, x = sx, y = by, w = sw, h = h, enabled = true }
             end
@@ -618,9 +625,9 @@ function View:paintTo(bb, x, y)
         for _, e in ipairs(self.adata.errors) do self.err_map[e.node] = e end
     end
 
-    local strip = Topbar.paint(bb, x, y, self.sw, { title = "", back = true, home = true, goto_menu = true })
+    local strip = Topbar.paint(bb, x, y, self.sw, { title = "", back = true, home = true, goto_menu = true, icons = Topbar.section_icons(self) })
     for _, r in ipairs(strip) do self.rects[#self.rects + 1] = r end
-    local home, menu = rect_of(strip, "home"), rect_of(strip, "goto")
+    local home, menu = rect_of(strip, "home"), rect_of(strip, "wifi") or rect_of(strip, "goto")
     local left = (home and (home.x + home.w) or x) + Kit.mm(3)
     local right = (menu and menu.x or (x + self.sw)) - Kit.mm(3)
     self:_paint_players(bb, x, y, st, left, right, st.to_move)
@@ -738,6 +745,14 @@ function View:number_options()
     end)
 end
 
+-- A page button steps one move
+function View:onNavKey(dir)
+    self:_stop_auto()
+    self.controller:button(dir == "next" and "next" or "prev")
+    self:update()
+    return true
+end
+
 function View:button(id)
     local c = self.controller
     if id ~= "play" and id ~= "more" then self:_stop_auto() end         -- anything else pressed: the replay stops
@@ -795,8 +810,9 @@ function View:onTap(_, ges)
         if Kit.inside(r, p.x, p.y) then
             if r.enabled == false then return true end
             if r.id == "back" then return self:do_back() end
-            if r.id == "home" then if Topbar.hooks.home then self:_leave(Topbar.hooks.home) end; return true end
-            if r.id == "goto" then Topbar.goto_menu(function(fn) self:_leave(fn) end); return true end
+            if r.id == "home" then local home = self.home_action or Topbar.hooks.home; if home then self:_leave(home) end; return true end
+            if r.id == "goto" then Topbar.goto_menu(function(fn) self:_leave(fn) end, self.section); return true end
+            if r.id == "wifi" then Topbar.tap_wifi(self); return true end
             self:button(r.id)
             self:update()
             return true
@@ -879,5 +895,7 @@ function View:close()
     if self.on_close then Kit.safe(self.on_close) end
     return true
 end
+
+Topbar.network_handlers(View)
 
 return View

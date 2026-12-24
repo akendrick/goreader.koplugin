@@ -221,6 +221,22 @@ function DGS:running_games()
     return games
 end
 
+--[[ Your finished games, 100 at a time from `off`. DGS gives no order for them, so the caller sorts. Returns the games
+     { id, black, white, size, score, ended } and whether there are more, or nil + reason. ]]
+function DGS:finished_games(off)
+    local data, err = self:get_json(
+        "/quick_do.php?obj=game&cmd=list&view=finished&with=user_id&lstyle=json&limit=100&off=" .. (off or 0))
+    if not data then return nil, err end
+    local games = {}
+    for _, item in ipairs(data.list_result or {}) do
+        if type(item) == "table" and item.id then
+            games[#games + 1] = { id = item.id, black = item.black_user, white = item.white_user,
+                                  size = item.size, score = item.score, ended = item.time_lastmove }
+        end
+    end
+    return games, data.list_has_next == true or tonumber(data.list_has_next) == 1
+end
+
 function DGS:download_sgf(gid)
     if not self:is_logged_in() then return nil, "not_logged_in" end
     if not gid then return nil, "missing_gid" end
@@ -384,6 +400,126 @@ end
 function DGS:delete_waiting_room(wrid)
     if not wrid then return nil, "missing_wrid" end
     local data, err = self:get_json("/quick_do.php?obj=wroom&cmd=delete&wrid=" .. DGS.escape(wrid))
+    if not data then return nil, err end
+    return true
+end
+
+-- ---------------------------------------------------------------------------
+-- Messages: private messages, game invitations and game results (quick_do.php?obj=message, DGS's quick_suite spec).
+-- Reading one (info) does not mark it read; asking for a folder with it does.
+-- ---------------------------------------------------------------------------
+
+DGS.FOLDER_MAIN, DGS.FOLDER_NEW, DGS.FOLDER_REPLY = 1, 2, 3
+
+local Diagram = require("goreader.core.dgs_diagram")
+
+local function text_of(v) if type(v) == "string" then return v end return "" end
+local function id_of(v) if type(v) == "table" then v = v.id end return tonumber(v) end
+
+-- DGS message text is light HTML with its own tags (<game 12>, <user me>): plain lines for the screen
+function DGS.plain_text(s)
+    s = text_of(s):gsub("\r", "")
+    s = s:gsub("<%s*[bB][rR]%s*/?%s*>", "\n"):gsub("<%s*/?%s*[pP]%s*>", "\n")
+    s = s:gsub("<%s*game%s+(%d+)%s*,%s*(%d+)%s*>", "game %1, move %2")
+    s = s:gsub("<%s*(%a+)%s+(%d+)%s*>", "%1 %2")                  -- <game 123> -> game 123
+    s = s:gsub("<%s*user%s+([^>%s]+)%s*>", "%1")
+    s = s:gsub("<[^>]*>", "")
+    s = s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", '"'):gsub("&#039;", "'"):gsub("&#39;", "'"):gsub("&nbsp;", " "):gsub("&amp;", "&")
+    return (s:gsub("\n\n\n+", "\n\n"):match("^%s*(.-)%s*$"))
+end
+
+-- A message as words and board diagrams, in order: { { text = "..." } | { diagram = ... } }
+function DGS.message_parts(raw)
+    local parts = {}
+    for _, part in ipairs(Diagram.split(raw)) do
+        if part.diagram then parts[#parts + 1] = part
+        else
+            local t = DGS.plain_text(part.text)
+            if t ~= "" then parts[#parts + 1] = { text = t } end
+        end
+    end
+    return parts
+end
+
+local function words_of(parts)
+    local out = {}
+    for _, p in ipairs(parts) do out[#out + 1] = p.text or "[diagram]" end
+    return table.concat(out, "\n")
+end
+
+--[[ One message as the screens need it. `need_reply` is DGS's 2 (a reply is wanted); `new` is the NEW folder. ]]
+function DGS.parse_message(item)
+    local from = type(item.user_from) == "table" and item.user_from or {}
+    local folder = id_of(item.folder)
+    local need = tonumber(item.need_reply) or 0
+    local parts = DGS.message_parts(item.text)
+    return {
+        id = tonumber(item.id), type = text_of(item.type):upper(), folder = folder,
+        from = text_of(from.handle) ~= "" and from.handle or text_of(from.name) ~= "" and from.name or "?",
+        subject = DGS.plain_text(item.subject), date = text_of(item.created_at), text = words_of(parts), parts = parts,
+        new = folder == DGS.FOLDER_NEW, need_reply = need == 2, can_reply = tonumber(item.can_reply) == 1,
+        game_id = tonumber(item.game_id), game_status = text_of(item.game_status),
+        settings = type(item.game_settings) == "table" and item.game_settings or nil, raw = item,
+    }
+end
+
+-- The newest messages that came to you (new, waiting for a reply, and read ones), newest first
+function DGS:messages(limit)
+    local data, err = self:get_json(
+        "/quick_do.php?obj=message&cmd=list&filter_folders=NEW,REPLY,MAIN&with=user_id&lstyle=json&limit=" .. (limit or 30))
+    if not data then return nil, err end
+    local out = {}
+    for _, item in ipairs(data.list_result or {}) do
+        if type(item) == "table" and item.id then out[#out + 1] = DGS.parse_message(item) end
+    end
+    return out
+end
+
+-- One message with its text (and, for an open invitation, the game offered). Does not mark it read.
+function DGS:message(mid)
+    if not mid then return nil, "missing_mid" end
+    local data, err = self:get_json("/quick_do.php?obj=message&cmd=info&with=user_id&lstyle=json&mid=" .. DGS.escape(mid))
+    if not data then return nil, err end
+    local item = (type(data.list_result) == "table" and type(data.list_result[1]) == "table") and data.list_result[1] or data
+    if not item.id then return nil, "unknown_message" end
+    return DGS.parse_message(item)
+end
+
+-- Mark read: DGS does it by moving the message to the Main folder (one waiting for a reply stays under Reply)
+function DGS:mark_read(mid)
+    if not mid then return nil, "missing_mid" end
+    local data, err = self:get_json("/quick_do.php?obj=message&cmd=info&folder=" .. DGS.FOLDER_MAIN .. "&mid=" .. DGS.escape(mid))
+    if not data then return nil, err end
+    return true
+end
+
+local function answer_invitation(self, command, mid, msg)
+    if not mid then return nil, "missing_mid" end
+    local url = "/quick_do.php?obj=message&cmd=" .. command .. "&mid=" .. DGS.escape(mid)
+    if type(msg) == "string" and not msg:match("^%s*$") then url = url .. "&msg=" .. DGS.escape(msg) end
+    local data, err = self:get_json(url)
+    if not data then return nil, err end
+    return true
+end
+function DGS:accept_invitation(mid, msg) return answer_invitation(self, "accept_inv", mid, msg) end
+function DGS:decline_invitation(mid, msg) return answer_invitation(self, "decline_inv", mid, msg) end
+
+-- Delete a message. DGS refuses while one is waiting for a reply.
+function DGS:delete_message(mid)
+    if not mid then return nil, "missing_mid" end
+    local data, err = self:get_json("/quick_do.php?obj=message&cmd=delete_msg&mid=" .. DGS.escape(mid))
+    if not data then return nil, err end
+    if tonumber(data.failure_count) and tonumber(data.failure_count) > 0 and (tonumber(data.success_count) or 0) == 0 then
+        return nil, "not_deleted"
+    end
+    return true
+end
+
+-- A reply to a message (DGS takes the recipient from the message answered)
+function DGS:reply_message(mid, subject, text)
+    if not mid or type(text) ~= "string" or text:match("^%s*$") then return nil, "missing_args" end
+    local data, err = self:get_json("/quick_do.php?obj=message&cmd=send_msg&mid=" .. DGS.escape(mid)
+        .. "&subj=" .. DGS.escape(subject or "Re:") .. "&msg=" .. DGS.escape(text))
     if not data then return nil, err end
     return true
 end

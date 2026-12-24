@@ -54,7 +54,7 @@ function GOReader:init()
         if not large_layout() then
             self:_register_exit_zone()
             self:_install_corner_intercept()
-        else                                    -- the Elipsa leaves a Go book the way it leaves any book; a small book in a corner opens the menu
+        else                                    -- the Elipsa leaves a Go book the way it leaves any book; the menu icon in a corner opens the menu
             Env.safe("go book corner", function() self:_install_hot_corner() end)
         end
     elseif not self.ui.document then
@@ -104,19 +104,18 @@ function GOReader:_install_corner_intercept()
     logger.info("GOReader: exit corner installed")
 end
 
---[[ The hot corner of a Go book (Elipsa): a small book in a corner (Settings > Go book corner) whose tap opens GOReader's menu over the
+--[[ The hot corner of a Go book (Elipsa): GOReader's menu icon in a corner (Settings > Go book corner), whose tap opens the menu over the
      page (its last tile, Exit book, closes the book and comes back to KOReader's own main page). Tiles open their screens over the book and come back to it; "Go books" closes the book first (a reader cannot open a second
      book while one is open). ]]
 function GOReader:_install_hot_corner()
     local Screen = require("device").screen
     local Kit = require("goreader.ui.kit")
-    local Icons = require("goreader.ui.icons")
     local MenuTiles = require("goreader.ui.menutiles")
     local plugin = self
     local ok = require("goreader.book.hotcorner").install{
         ui = self.ui, Screen = Screen, Kit = Kit, mm = Kit.mm, logger = logger,
         settings = function() return Env.settings() end,
-        draw = function(bb, x, y, size) Icons.draw(bb, "gobook", x, y, size, Kit.WHITE) end,
+        draw = function(bb, x, y, size) require("goreader.ui.topbar").glyph(bb, "boardmenu", x, y, size) end,
         open_menu = function()
             local now = os.time()
             if plugin.corner_menu_at and now - plugin.corner_menu_at < 1 then return end      -- one tap, one menu
@@ -657,12 +656,16 @@ end
 function GOReader:_apps()
     if not self.apps then
         local home = function() self:showHome() end
+        local function exit()                                        -- the Home icon on DGS and OGS pages: out of GOReader, to KOReader's main page
+            self:_close_tiles()
+            if self.ui.document then self:leaveBook("manager") end
+        end
         self.apps = {
-            dgs = require("goreader.app.dgs_app").new{ home = home },
+            dgs = require("goreader.app.dgs_app").new{ home = home, exit = exit },
             ogs = require("goreader.app.ogs_app").new{ home = home },
             review = require("goreader.app.review_app").new{ home = home },
             sgf = require("goreader.app.sgf_app").new{ home = home },
-            ogsplay = require("goreader.app.ogs_play_app").new{ home = home },
+            ogsplay = require("goreader.app.ogs_play_app").new{ home = home, exit = exit },
             vs = require("goreader.app.vs_app").new{ home = home },
             joseki = require("goreader.app.joseki_app").new{ home = home },
             problems = require("goreader.app.problems_app").new{ home = home },
@@ -671,6 +674,11 @@ function GOReader:_apps()
                 books = function() return self:_saved_books() or Booklist.scan(Booklist.DEFAULT_DIR, require("libs/libkoreader-lfs")) or {} end,
                 open_book = function(path, position) self:openBookAt(path, position) end },
         }
+        -- watching belongs to the OGS section: its pages have the OGS menu too
+        local ogs, play = self.apps.ogs, self.apps.ogsplay
+        ogs.section = function() return play:section(false) end
+        ogs.home_action = function() return play:home_action() end
+        play.watcher = ogs
     end
     return self.apps
 end
@@ -695,7 +703,7 @@ function GOReader:_settings_tree(apps)
     local awake = leaf("Keep awake", "sun", "keep awake", function(up) up(); Env.set_keep_awake() end)
     local test = leaf("Connection test", "check", "ogs test", function(up) apps.ogs:connection_test(up) end)
     local books = leaf("Use GOReader for all Go Books", "book", "open go books", function(up) up(); Env.set_open_go_books() end)
-    local corner = leaf("Go book corner", "gobook", "go book corner", function(up) up(); Env.set_hot_corner() end, { large_only = true })
+    local corner = leaf("Go book corner", "boardmenu", "go book corner", function(up) up(); Env.set_hot_corner() end, { large_only = true })
     local side = leaf("Board-side moves", "play", "board-side moves", function(up) up(); Env.set_side_move() end, { large_only = true })
     if not large_layout() then
         return { zen, wifi, refresh, coords, pause, quick, forget, features, awake, test, books, corner, side }
@@ -723,7 +731,9 @@ function GOReader:_tree()
             { text = "vs Player", icon = "players", what = "vs player", run = sgf("play") },
             { text = "vs Computer", icon = "computer", what = "play the computer", run = function(up) apps.vs:open(up) end },
         } },
-        { text = "OGS", icon = large_layout() and "goboard" or "ogs", children = {
+        -- the large layout opens your OGS games, with Find a game, Watch, Chat and the rest in that page's corner menu
+        large_layout() and { text = "OGS", icon = "goboard", what = "ogs", run = function(up) apps.ogsplay:open_home(up) end }
+        or { text = "OGS", icon = "ogs", children = {
             { text = "Play", icon = "play", what = "play on ogs", run = function(up) apps.ogsplay:open(up) end },
             { text = "Watch", icon = "eye", what = "watch ogs", run = function(up) apps.ogs:choose_filter(up) end },
             { text = "Chat", icon = "chat", what = "ogs chat", run = function(up) apps.ogs:listen_room(nil, up) end },
@@ -883,7 +893,10 @@ function GOReader:toggleLocalSend()
 end
 
 -- The reader is going to another page: DGS work still under way (Wi-Fi, loading) must not come back over it
-function GOReader:_leave_dgs() require("goreader.app.dgs_app").abandon() end
+function GOReader:_leave_dgs()
+    require("goreader.app.dgs_app").abandon()
+    require("goreader.app.ogs_play_app").abandon()                -- the OGS page's loading, the same
+end
 
 function GOReader:showHome()
     self:_leave_dgs()

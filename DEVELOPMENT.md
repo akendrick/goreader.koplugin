@@ -36,6 +36,8 @@ goreader/
     websocket.lua  RFC 6455 client in pure Lua (socket injected)
     ogs.lua        OGS realtime protocol (frames, ids, ping, per-game events)
     paths.lua      where files are: /mnt/onboard on a Kobo, else KOReader's home folder
+    netreport.lua  the network part of the Connection test: what is wrong between the reader and a server
+    ogs_auth.lua   signing in to OGS; the overview, finished games and their SGF
   ui/              screens: game screen, grids, tiles, icon strips, diagram view, game trees (treegestures.lua: pinch and
                    two-finger drag), ZenOS widget
   app/             one module per part of the menu (DGS, OGS, saved games, notes, ...), and zen.lua (ZenOS)
@@ -50,7 +52,7 @@ Require as `require("goreader.core.game")` etc. Coordinates everywhere:
 
 ## On the reader
 
-GOReader opens from KOReader's main menu (first entry) and shows a 4x4 grid of tiles. Play
+GOReader opens from KOReader's main menu (first entry) and shows a grid of tiles. Play
 (SGF editor, vs Player, vs Computer), OGS (Play, Watch, Chat), Dragon Go Server, Saved games (**KIFU** on the Elipsa),
 Go books, Joseki and Settings. Every exit goes up one level.
 
@@ -58,10 +60,26 @@ On a Kobo Elipsa 2E a larger layout is used (`app/device_profile.lua`): icon str
 replay the last 5, pass or resign, chat, forward and latest. With ZenOS installed there is a widget for its Home page
 (**Settings > ZenOS widget** chooses what is on it, and on the Handbook plugin's slim "GOReader + Handbook" strip, if installed).
 
+**Section pages** (large layout; `ui/topbar.lua`, "Sections"). Dragon Go Server and OGS pages have a **Wi-Fi** icon in the top
+strip (black on, light gray off; a tap switches it) and a corner menu of their own, with **GOReader →** for the main tiles and
+Settings. **Home** on these pages leaves GOReader for KOReader's main page; Back still reaches GOReader's home. The frozen Forma
+layout has no sections.
+
+* **Dragon Go Server:** the page is your current games. Its menu has **Mail** (with a count), **Past games** (finished games, newest
+  first; View, or Save to KIFU) and **Add game** (open games you can join: the DGS interface cannot post an offer or send an
+  invitation).
+* **OGS:** the OGS tile opens your running games as boards. Its menu has Find a game, Watch, Chat, Past games and Sign in/out.
+  Signed out or offline, the page shows at once and asks only when tapped.
+
+**DGS messages** (invitations, game results, private messages): while something is new or unanswered a black bar above the games
+says what, and a tap opens the list. A message has Accept / Decline (invitations; each asks first), **Reply**, **Mark as read** (also
+**Mark all as read**) and **Delete** (asks first). Board diagrams in messages (Sensei's Library `<igoban SL1>` blocks), territory
+marks included, are drawn (`core/dgs_diagram.lua`, `ui/dgs_diagram.lua`).
+
 In an OGS game, **Replay** (watchers and finished games; **More** while playing) steps through the moves
 from the beginning, or the last 20 or 10 moves, with Pause/Play, Back, Next and Live; **Save** writes the game to
 Saved games to play out variations later. In a Dragon Go Server game, **Chat** shows earlier comments and sends a
-message with your next move or as a private message; **+** on the DGS list shows open games to join.
+message with your next move or as a private message. Open games to join are **Add game** in the DGS menu (the Forma: **+** on the list).
 
 **Try moves** (Kobo Elipsa 2E; DGS): choose a point, then **PLAY OUT**. That move becomes line **A**, and your next first move
 is line **B**, and so on. The tree under the board shows every line; tap a move to go there. The tall black bar at the left of the
@@ -80,7 +98,7 @@ play-out board.
 first time (a copy is written next to the other prepared books; your original is never changed) and opens with its live diagrams. Books
 that are not Go books, prepared copies, and anything opened with "Open with" are left alone. Settings > "Use GOReader for all Go Books" turns it off.
 
-**Go book corner** (Elipsa): a Go book open in GOReader shows a small open book with a Go diagram in one corner of each page (top right to begin with; Settings >
+**Go book corner** (Elipsa): a Go book open in GOReader shows GOReader's menu icon (the small board with two stones) in one corner of each page (top right to begin with; Settings >
 Go book corner picks another corner or turns it off). A tap on it opens GOReader's menu over the page (its last tile, Exit book, closes the book and returns to KOReader's main page): Play, OGS, Settings and the rest, without
 closing the book. Not shown in other books.
 
@@ -146,7 +164,9 @@ game asks "Log variations and play it out?"; Yes plays the move into the game's 
   or go back to the standard set.
 * **Forget sign-ins**: removes the saved Dragon Go Server and OGS names and passwords. They are kept in a hidden
   file in KOReader's settings folder, not in the GOReader folder.
-* **Connection test**: a step-by-step report of reaching OGS.
+* **Connection test**: first the network (Wi-Fi, address, gateway, DNS servers, name lookups, a connection to a plain address, the
+  DNS servers asked directly; if lookups fail the DNS settings are read again and tried once more), then, when names work, a
+  step-by-step report of reaching OGS. Kept in `.goreader/network-report.txt`.
 
 Files live in a hidden folder, `/mnt/onboard/.goreader` (not listed by KOReader or the Kobo): `games/` (saved games,
 including Dragon Go Server games as `dgs-<opponent>-<id>.sgf`), `books/` (prepared Go books), `joseki/kjd.sgf`,
@@ -207,7 +227,8 @@ placeholder until then.
 ## Tests
 
 ```
-lua tests/run.lua          # from the repository root; 397 tests
+lua tests/run.lua          # from the repository root; 1374 tests
+bash tools/test_all_screens.sh   # the same on the stub, Forma and Elipsa screen sizes
 python3 server/test_broker.py      # broker
 bash tools/selftest_annotate.sh    # broker + annotate tool end to end
 ```

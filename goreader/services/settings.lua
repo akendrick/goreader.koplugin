@@ -57,6 +57,7 @@ Settings.SCHEMA = {
     ["view.games_per_page"] = { default = 9,     check = int_between(3, 20) },
     ["dgs.user"]         = { default = "",       check = short_string },
     ["dgs.per_page"]     = { default = 6,        check = enum(1, 2, 4, 6, 9) },   -- games per page on the Elipsa's game grid
+    ["ogs.per_page"]     = { default = 6,        check = enum(1, 2, 4, 6, 9) },   -- the same for the OGS page
     ["library.per_page"] = { default = 6,        check = enum(1, 2, 4, 6, 9, 12, 16, 20, 25, 30) },   -- the same for the saved games, up to 6 across and 5 down
     ["library.list_per_page"] = { default = 20,  check = int_between(8, 40) },    -- rows on a page of the saved games' list (Elipsa)
     ["library.sort"]     = { default = "added",  check = sort_key },   -- the order of the saved games (newest added first)

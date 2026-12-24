@@ -22,6 +22,9 @@ DeviceProfile.PROFILES = {
         id = "forma", name = "Kobo Forma", layout = "forma",
         koreader_model = "Kobo_frost", product_ids = { 377, 380 },
         width = 1440, height = 1920, dpi = 300,
+        -- only when the new (large) design is chosen for it in Settings (device.layout): the density its millimetres are drawn at, so that
+        -- the Elipsa's screens fit this smaller, sharper page
+        large_ui_dpi = 190,
         has_keys = true, has_pen = false, is_mtk = false, always_portrait = false,
     },
     elipsa2e = {
@@ -75,10 +78,10 @@ function DeviceProfile.detect(info, override)
     if p.reported_dpi and not p.known then p.dpi = p.reported_dpi end
     if info.has_keys ~= nil then p.has_keys = info.has_keys and true or false end
     if info.is_mtk ~= nil then p.is_mtk = info.is_mtk and true or false end
-    local draw_dpi = p.ui_dpi or p.dpi
-    p.px_per_mm = draw_dpi and (draw_dpi / 25.4) or nil
     p.layout_forced = false
     if LAYOUTS[override] and override ~= p.layout then p.layout = override; p.layout_forced = true end
+    local draw_dpi = (p.layout == "large" and p.large_ui_dpi) or p.ui_dpi or p.dpi
+    p.px_per_mm = draw_dpi and (draw_dpi / 25.4) or nil
     return p
 end
 
